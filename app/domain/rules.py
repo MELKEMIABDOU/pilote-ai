@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.domain.customers import CustomerProfile
 from app.domain.models import Anomaly, PurchaseOrder, PurchaseOrderLine, Severity
 
 BLOCKING, WARNING = Severity.BLOCKING, Severity.WARNING
@@ -30,6 +31,10 @@ class RuleSettings(BaseModel):
     # Écart accepté par ligne entre le total écrit et le total calculé (arrondis du client).
     line_tolerance: Decimal = Decimal("0.01")
     allowed_vat_rates: frozenset[Decimal] = FRENCH_VAT_RATES
+    # Profil du client de la commande (tarif, minimum, blocage). None = pas de contrôle client.
+    customer: CustomerProfile | None = None
+    # True = un fichier clients existe : un client introuvable mérite un avertissement.
+    customers_known: bool = False
 
 
 class OrderCheck(BaseModel):
@@ -205,6 +210,11 @@ def check_lines(order: PurchaseOrder, settings: RuleSettings) -> Iterator[Anomal
         yield from _check_line_total(line, settings)
 
 
+def _order_anomaly(code: str, severity: Severity, field: str, message: str) -> Anomaly:
+    """Une anomalie sur la commande entière (pas sur une ligne)."""
+    return Anomaly(code=code, severity=severity, message=message, field=field)
+
+
 def _line_anomaly(
     line: PurchaseOrderLine, code: str, severity: Severity, field: str, message: str
 ) -> Anomaly:
@@ -215,6 +225,7 @@ def _line_anomaly(
         message=f"Ligne {line.line_number} ({label}) : {message}",
         field=f"lines[{line.line_number}].{field}",
         line_number=line.line_number,
+        detail=message,
     )
 
 
@@ -280,6 +291,49 @@ def _check_line_total(line: PurchaseOrderLine, settings: RuleSettings) -> Iterat
         )
 
 
+def check_customer_terms(order: PurchaseOrder, settings: RuleSettings) -> Iterator[Anomaly]:
+    """Tarif et conditions du client (profil dans ``config/clients.json``)."""
+    profile = settings.customer
+    if profile is None:
+        if settings.customers_known and (order.customer_name or order.customer_code):
+            yield _order_anomaly(
+                "UNKNOWN_CUSTOMER",
+                WARNING,
+                "customer_name",
+                "Client absent du fichier clients : prix non vérifiés avec un tarif.",
+            )
+        return
+    if profile.blocked:
+        yield _order_anomaly(
+            "CUSTOMER_BLOCKED", BLOCKING, "customer_name", f"Client bloqué : {profile.blocked}."
+        )
+    for line in order.lines:
+        if not line.product_code:
+            continue  # déjà signalé (référence manquante)
+        agreed = profile.prices.get(line.product_code)
+        if agreed is None:
+            yield _line_anomaly(
+                line, "NOT_IN_TARIFF", WARNING, "product_code", "produit absent du tarif du client."
+            )
+        elif line.unit_price is not None and line.unit_price != agreed:
+            yield _line_anomaly(
+                line,
+                "PRICE_NOT_TARIFF",
+                BLOCKING,
+                "unit_price",
+                f"prix {format_eur(line.unit_price)} ≠ tarif du client {format_eur(agreed)}.",
+            )
+    total = order.computed_total_ht
+    if profile.min_order_ht is not None and total is not None and total < profile.min_order_ht:
+        yield _order_anomaly(
+            "BELOW_MINIMUM_ORDER",
+            WARNING,
+            "total_ht",
+            f"Commande sous le minimum du client ({format_eur(total)} < "
+            f"{format_eur(profile.min_order_ht)} HT).",
+        )
+
+
 Rule = Callable[[PurchaseOrder, RuleSettings], Iterator[Anomaly]]
 
 # Ordre d'affichage : la commande d'abord, puis les lignes, puis les totaux.
@@ -291,4 +345,5 @@ RULES: tuple[Rule, ...] = (
     check_lines,
     check_duplicate_products,
     check_order_totals,
+    check_customer_terms,
 )

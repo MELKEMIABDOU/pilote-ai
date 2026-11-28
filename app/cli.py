@@ -14,6 +14,7 @@ from pathlib import Path
 
 from app.config import Settings, get_settings
 from app.domain.errors import CopiloteError
+from app.domain.grouping import group_anomalies
 from app.domain.models import Severity
 from app.domain.rules import OrderCheck, format_eur, format_rate
 from app.logging_config import configure_logging
@@ -84,7 +85,8 @@ def format_order_check(check: OrderCheck, *, source: str, model: str, seconds: f
     if check.anomalies:
         out.append("Anomalies :")
         icons = {Severity.BLOCKING: "❌", Severity.WARNING: "⚠️ "}
-        out += [f"  {icons[a.severity]} {a.message}" for a in check.anomalies]
+        # Regroupées : « Lignes 1 à 10 : taux de TVA absent » plutôt que 10 lignes.
+        out += [f"  {icons[g.severity]} {g.label}" for g in group_anomalies(check.anomalies)]
     out.append(f"(lu par {model} en {seconds:.1f} s — l'ADV doit valider avant toute saisie)")
     return "\n".join(out)
 

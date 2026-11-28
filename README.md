@@ -11,7 +11,26 @@ Copilote qui prépare et contrôle les bons de commande B2B pour les équipes AD
 - une page web locale permet à l'ADV de corriger, valider et envoyer la commande à un
   **faux ERP** (voir « Valider une commande »).
 
-Pas encore fait : vrai ERP, connexion des utilisateurs, profil client (tarifs, plafonds).
+Pas encore fait : vrai ERP, connexion des utilisateurs.
+
+## Profils clients (tarifs)
+
+Dans `config/clients.json`, chaque client a son tarif HT par référence, un minimum de commande
+et, si besoin, un motif de blocage (prix **entre guillemets**, ex. `"1.85"`) :
+
+```json
+{"code": "C-201", "name": "Épicerie du Quartier", "prices": {"P004": "4.20"},
+ "min_order_ht": "150.00", "blocked": null}
+```
+
+| Contrôle | Gravité |
+|---|---|
+| Prix ≠ tarif du client | bloquant |
+| Client bloqué | bloquant |
+| Produit absent du tarif, commande sous le minimum, client inconnu | avertissement |
+
+Le client est reconnu par son code, sinon par son nom (sans accents ni majuscules). Le fichier
+est relu à chaque commande : pas besoin de redémarrer après une modification.
 
 ## Valider une commande (page ADV)
 

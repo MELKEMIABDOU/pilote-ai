@@ -18,6 +18,7 @@ from fastapi.templating import Jinja2Templates
 
 from app.application.review_order import ReviewService
 from app.domain.errors import CopiloteError
+from app.domain.grouping import group_anomalies
 from app.domain.models import Severity
 from app.domain.review import OrderReview, Stage
 from app.domain.rules import format_eur, format_rate
@@ -61,7 +62,14 @@ def _back(review_id: str, error: str | None = None) -> RedirectResponse:
 def home(request: Request, erreur: str | None = None) -> Response:
     reviews = _service(request).all()
     return templates.TemplateResponse(
-        request, "index.html", {"reviews": reviews, "error": erreur, "accepted": ACCEPTED}
+        request,
+        "index.html",
+        {
+            # (revue, statut) : le statut tient compte du tarif du client.
+            "rows": [(review, _service(request).status(review)) for review in reviews],
+            "error": erreur,
+            "accepted": ACCEPTED,
+        },
     )
 
 
@@ -92,7 +100,9 @@ def show(request: Request, review_id: str, erreur: str | None = None) -> Respons
         review = _service(request).get(review_id)
     except CopiloteError as exc:
         return RedirectResponse(f"/?erreur={quote(str(exc))}", 303)
-    return templates.TemplateResponse(request, "review.html", _context(review, erreur))
+    return templates.TemplateResponse(
+        request, "review.html", _context(_service(request), review, erreur)
+    )
 
 
 @router.post("/commandes/{review_id}/corriger")
@@ -132,17 +142,18 @@ def validate(request: Request, review_id: str, version: Annotated[int, Form()]) 
     return _back(review_id)
 
 
-def _context(review: OrderReview, error: str | None) -> dict[str, object]:
-    check = review.check()
+def _context(service: ReviewService, review: OrderReview, error: str | None) -> dict[str, object]:
+    check = service.check(review)
     return {
         "review": review,
         "check": check,
-        "status": review.status(),
+        "status": service.status(review),
         "editable": review.stage is Stage.DRAFT,
         "error": error,
         "header_fields": HEADER_FIELDS,
         "line_fields": LINE_FIELDS,
-        # check.anomalies = anomalies de lecture (qu'on peut « vérifier ») PUIS contrôles.
-        "rule_anomalies": check.anomalies[len(review.extraction_anomalies) :],
+        # check.anomalies = anomalies de lecture (une par une : chacune a son bouton
+        # « J'ai vérifié ») PUIS contrôles, regroupés (« Lignes 1 à 10 : TVA absente »).
+        "rule_anomalies": group_anomalies(check.anomalies[len(review.extraction_anomalies) :]),
         "blocking": Severity.BLOCKING,
     }

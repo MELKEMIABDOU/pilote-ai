@@ -17,8 +17,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from app.application.extract_order import ExtractionOutcome
+from app.domain.customers import find_customer
 from app.domain.errors import ConflictError, ReviewError
-from app.domain.review import OrderReview, Stage
+from app.domain.models import PurchaseOrder
+from app.domain.review import OrderReview, Stage, Status
+from app.domain.rules import OrderCheck, RuleSettings
+from app.ports.customers import CustomerDirectory
 from app.ports.reviews import ERP, ReviewRepository
 
 logger = logging.getLogger(__name__)
@@ -37,11 +41,13 @@ class ReviewService:
         read: ReadOrder,
         repository: ReviewRepository,
         erp: ERP,
+        customers: CustomerDirectory | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._read = read
         self._repository = repository
         self._erp = erp
+        self._customers = customers
         self._clock = clock
 
     def receive(self, path: Path, *, source: str, by: str) -> OrderReview:
@@ -68,6 +74,22 @@ class ReviewService:
     def all(self) -> list[OrderReview]:
         return self._repository.all()
 
+    # --- Contrôles avec le profil du client -------------------------------------------------
+
+    def settings_for(self, order: PurchaseOrder) -> RuleSettings:
+        """Les réglages des règles pour CETTE commande : avec le tarif de son client.
+
+        Recalculé à chaque fois : si l'ADV corrige le nom du client, le bon tarif s'applique.
+        """
+        profiles = self._customers.all() if self._customers else []
+        return RuleSettings(customer=find_customer(profiles, order), customers_known=bool(profiles))
+
+    def check(self, review: OrderReview) -> OrderCheck:
+        return review.check(self.settings_for(review.order))
+
+    def status(self, review: OrderReview) -> Status:
+        return review.status(self.settings_for(review.order))
+
     def correct(
         self, review_id: str, corrections: dict[str, str], *, by: str, version: int
     ) -> OrderReview:
@@ -88,7 +110,9 @@ class ReviewService:
 
     def validate_and_send(self, review_id: str, *, by: str, version: int) -> OrderReview:
         review = self._load(review_id, version)
-        validated = review.approve(by=by, at=self._clock())
+        validated = review.approve(
+            by=by, at=self._clock(), settings=self.settings_for(review.order)
+        )
         self._repository.save(validated, expected_version=review.version)  # étape 1
         return self._send(validated)  # étapes 2 et 3
 

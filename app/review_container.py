@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.adapters.erp.fake import FakeERP
+from app.adapters.persistence.json_customers import JsonCustomerDirectory
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
 from app.application.extract_order import ExtractionOutcome
 from app.application.review_order import ReviewService
@@ -35,4 +36,5 @@ def build_review_service(settings: Settings) -> ReviewService:
         read=_LazyReader(settings),
         repository=SqliteReviewRepository(settings.review_db_path),
         erp=FakeERP(settings.erp_db_path),
+        customers=JsonCustomerDirectory(settings.customers_path),
     )

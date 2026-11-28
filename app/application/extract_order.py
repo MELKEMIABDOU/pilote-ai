@@ -238,6 +238,7 @@ def _to_order(draft: OrderDraft, raw_text: str) -> tuple[PurchaseOrder, list[Ano
                     f"Ligne {number_on_document} introuvable telle quelle dans le document : "
                     f"« {line.source_text} ».",
                     line_number=number_on_document,
+                    detail=f"introuvable telle quelle dans le document : « {line.source_text} ».",
                 )
             )
         lines.append(
@@ -274,12 +275,27 @@ def _to_order(draft: OrderDraft, raw_text: str) -> tuple[PurchaseOrder, list[Ano
 
 
 def _anomaly(
-    code: str, severity: Severity, field: str, message: str, *, line_number: int | None = None
+    code: str,
+    severity: Severity,
+    field: str,
+    message: str,
+    *,
+    line_number: int | None = None,
+    detail: str | None = None,
 ) -> Anomaly:
     if line_number is None and (match := re.match(r"lines\[(\d+)\]", field)):
         line_number = int(match.group(1))
+    # Sur une ligne, le message ne commence pas par « Ligne N » : il sert tel quel de detail
+    # (regroupement à l'affichage : « Lignes 1 à 10 : « 0 % » est introuvable… »).
+    if detail is None and line_number is not None:
+        detail = message
     return Anomaly(
-        code=code, severity=severity, message=message, field=field, line_number=line_number
+        code=code,
+        severity=severity,
+        message=message,
+        field=field,
+        line_number=line_number,
+        detail=detail,
     )
 
 

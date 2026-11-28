@@ -50,6 +50,9 @@ class Anomaly(BaseModel):
     message: str  # phrase lisible par l'ADV
     field: str  # champ concerné, ex. "lines[2].line_total"
     line_number: int | None = None  # None = anomalie sur la commande entière
+    # Le message SANS « Ligne N (…) : », pour regrouper les anomalies identiques. Optionnel :
+    # les anomalies de lecture et les commandes déjà enregistrées n'en ont pas.
+    detail: str | None = None
 
 
 class PurchaseOrderLine(BaseModel):

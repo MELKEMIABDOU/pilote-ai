@@ -1,0 +1,35 @@
+[
+  {
+    "code": "C-201",
+    "name": "Épicerie du Quartier",
+    "prices": {
+      "P001": "0.82",
+      "P002": "0.45",
+      "P003": "1.65",
+      "P004": "4.20",
+      "P006": "1.85",
+      "P007": "1.25",
+      "P008": "2.35",
+      "P009": "1.10",
+      "P015": "1.20",
+      "P019": "4.90"
+    },
+    "min_order_ht": "150.00"
+  },
+  {
+    "code": "C-118",
+    "name": "Épicerie Martin",
+    "prices": {
+      "P004": "4.20",
+      "P006": "1.85",
+      "P019": "5.90"
+    },
+    "min_order_ht": "100.00"
+  },
+  {
+    "code": "C-999",
+    "name": "Superette du Port",
+    "prices": {},
+    "blocked": "impayés depuis 60 jours (exemple)"
+  }
+]

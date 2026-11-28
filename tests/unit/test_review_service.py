@@ -3,6 +3,7 @@
 C'est ici qu'on prouve les garanties : pas de double envoi, reprise après un arrêt.
 """
 
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -11,9 +12,10 @@ from app.adapters.erp.fake import FakeERP
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
 from app.application.extract_order import ExtractionOutcome, OrderDraft
 from app.application.review_order import ReviewService
-from app.domain.errors import ConflictError
+from app.domain.customers import CustomerProfile
+from app.domain.errors import ConflictError, ReviewError
 from app.domain.models import PurchaseOrder
-from app.domain.review import Stage
+from app.domain.review import Stage, Status
 from tests.fixtures.orders import make_order
 
 
@@ -122,3 +124,31 @@ def test_reviews_survive_a_restart(tmp_path: Path) -> None:
 
     assert reloaded.order.customer_name == "Épicerie Martin SARL"
     assert reloaded.order == setup.service.get(review.id).order  # Decimal et dates intacts
+
+
+def test_the_customer_tariff_is_applied_in_the_review(tmp_path: Path) -> None:
+    class Directory:
+        def all(self) -> list[CustomerProfile]:
+            # Tarif négocié : riz à 1,80 € (la commande dit 1,85 €).
+            return [
+                CustomerProfile(
+                    code="C-118",
+                    name="Épicerie Martin",
+                    prices={"P006": Decimal("1.80"), "P019": Decimal("5.90")},
+                )
+            ]
+
+    setup = Setup(tmp_path)
+    service = ReviewService(
+        read=lambda path: outcome_for(setup.order),
+        repository=SqliteReviewRepository(tmp_path / "reviews.db"),
+        erp=setup.erp,
+        customers=Directory(),
+    )
+    review = service.receive(tmp_path / "c.pdf", source="c.pdf", by="adv")
+
+    assert service.status(review) is Status.TO_FIX
+    assert "PRICE_NOT_TARIFF" in [a.code for a in service.check(review).anomalies]
+    with pytest.raises(ReviewError, match="bloquante"):
+        service.validate_and_send(review.id, by="adv", version=review.version)
+    assert setup.erp.count() == 0

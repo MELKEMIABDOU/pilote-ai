@@ -10,7 +10,7 @@
 </article>
 
 <h2>Commandes</h2>
-{% if not reviews %}
+{% if not rows %}
   <p>Aucune commande pour l'instant.</p>
 {% else %}
 <div class="overflow-auto">
@@ -20,8 +20,7 @@
         <th>Total HT calculé</th><th>Statut</th></tr>
   </thead>
   <tbody>
-  {% for review in reviews %}
-    {% set status = review.status() %}
+  {% for review, status in rows %}
     <tr>
       <td>{{ review.events[0].at.strftime("%d/%m/%Y %H:%M") }}</td>
       <td><a href="/commandes/{{ review.id }}">{{ review.source }}</a></td>

@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     erp_db_path: Path = Path("data/fake_erp.db")  # faux ERP, en attendant le vrai
     upload_dir: Path = Path("data/uploads")
     adv_user: str = "adv"  # nom inscrit dans le journal (pas encore de connexion)
+    # Profils clients (tarif, minimum, blocage). Fichier absent = pas de contrôle de tarif.
+    customers_path: Path = Path("config/clients.json")
 
     # Serveur MCP : le SEUL client dont l'agent peut lire les documents (obligatoire pour le
     # lancer). Fixé par la configuration, jamais choisi par l'agent.
