@@ -7,6 +7,26 @@
     <button type="submit">Lire la commande</button>
     <p class="small">PDF, Excel, Word, HTML ou email (.eml). La lecture prend environ 30 à 60 s.</p>
   </form>
+  <form method="post" action="/boite">
+    <button type="submit" class="secondary">📥 Relever la boîte mail</button>
+    <p class="small">Lit les mails (.eml) déposés dans <code>{{ inbox_dir }}</code> : pièces jointes
+       ou texte du mail. Les mails traités partent dans <code>traités/</code>.</p>
+  </form>
+</article>
+
+<article>
+  <h3>🤖 Tri automatique — mode observation</h3>
+  <p class="small">Le copilote note à la réception les commandes qu'il aurait pu valider seul
+     (aucune anomalie, client connu, sous le plafond). Il n'envoie rien : l'ADV valide tout.</p>
+  {% if observation.judged_simple %}
+  <p><strong>{{ observation.confirmed }} / {{ observation.judged_simple }}</strong> commandes jugées
+     « simples » validées sans aucune correction
+     (<strong>{{ "%.0f" | format(observation.agreement * 100) }} %</strong>).
+     {% if observation.corrected %}⚠️ {{ observation.corrected }} ont dû être corrigées :
+     le copilote se serait trompé.{% endif %}</p>
+  {% else %}
+  <p>Pas encore de commande « simple » validée : rien à mesurer pour l'instant.</p>
+  {% endif %}
 </article>
 
 <h2>Commandes</h2>
@@ -28,7 +48,8 @@
       <td>{{ review.order.document_number or "—" }}</td>
       <td>{{ review.order.computed_total_ht | eur }}</td>
       <td><span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span>
-        {% if review.erp_reference %}<span class="small">{{ review.erp_reference }}</span>{% endif %}</td>
+        {% if review.erp_reference %}<span class="small">{{ review.erp_reference }}</span>{% endif %}
+        {% if review.triage and review.triage.simple %}<span class="badge" title="aurait pu passer seule">🤖</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

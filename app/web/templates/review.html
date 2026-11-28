@@ -6,6 +6,11 @@
     <span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span></h2>
   <p>{% if review.erp_reference %}Envoyée à l'ERP : <strong>{{ review.erp_reference }}</strong>
      {% elif editable %}Corrigez si besoin, puis validez.{% endif %}</p>
+  {% if review.triage %}
+  <p class="small">🤖 Tri automatique (observation) :
+    {% if review.triage.simple %}<strong>aurait pu passer seule</strong>
+    {% else %}à traiter par l'ADV ({{ review.triage.reasons | join(", ") }}){% endif %}</p>
+  {% endif %}
 </hgroup>
 
 {# --- Anomalies ----------------------------------------------------------------------- #}

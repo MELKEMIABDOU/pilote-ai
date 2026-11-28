@@ -13,6 +13,7 @@ from app.application.review_order import ReviewService
 from app.config import Settings
 from app.main import create_app
 from tests.fixtures.orders import make_line, make_order
+from tests.unit.test_mail_inbox import write_mail
 from tests.unit.test_review_service import outcome_for
 
 # Le café est faux sur le document : 50 × 4,20 = 210,00 et non 215,00.
@@ -38,7 +39,12 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         repository=SqliteReviewRepository(tmp_path / "reviews.db"),
         erp=FakeERP(tmp_path / "erp.db"),
     )
-    settings = Settings(environment="test", upload_dir=tmp_path / "uploads", adv_user="nouha")
+    settings = Settings(
+        environment="test",
+        upload_dir=tmp_path / "uploads",
+        inbox_dir=tmp_path / "inbox",
+        adv_user="nouha",
+    )
     with TestClient(create_app(settings, review_service=service)) as test_client:
         yield test_client
 
@@ -102,3 +108,12 @@ def test_an_unsupported_file_is_refused(client: TestClient) -> None:
     page = client.post("/commandes", files={"document": ("virus.exe", b"MZ")}).text
 
     assert "format .exe non accepté" in page
+
+
+def test_the_inbox_button_turns_mails_into_orders(client: TestClient, tmp_path: Path) -> None:
+    write_mail(tmp_path / "inbox", "web1", attachments={"bc.pdf": b"%PDF"})
+
+    page = client.post("/boite").text
+
+    assert "1 commande(s) reçue(s) par mail" in page
+    assert "bc.pdf — mail de" in page

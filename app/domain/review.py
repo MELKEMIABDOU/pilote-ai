@@ -26,6 +26,7 @@ from app.domain.errors import ReviewError
 from app.domain.models import Anomaly, PurchaseOrder, Severity
 from app.domain.parsing import parse_date, parse_decimal
 from app.domain.rules import OrderCheck, RuleSettings, check_order
+from app.domain.triage import Triage
 
 _CONFIG = ConfigDict(extra="forbid", frozen=True)
 
@@ -76,6 +77,9 @@ class OrderReview(BaseModel):
     extraction_anomalies: tuple[Anomaly, ...] = ()
     stage: Stage = Stage.DRAFT
     erp_reference: str | None = None
+    # Verdict du tri automatique À LA RÉCEPTION (mode observation) ; None = commande reçue
+    # avant cette fonctionnalité.
+    triage: Triage | None = None
     events: tuple[ReviewEvent, ...] = ()
     version: int = 1
 
@@ -92,12 +96,14 @@ class OrderReview(BaseModel):
         by: str,
         at: datetime,
         detail: str = "",
+        triage: Triage | None = None,
     ) -> OrderReview:
         return cls(
             id=id,
             source=source,
             order=order,
             extraction_anomalies=extraction_anomalies,
+            triage=triage,
             events=(ReviewEvent(at=at, by=by, action="reçue", detail=detail or source),),
         )
 
@@ -113,6 +119,11 @@ class OrderReview(BaseModel):
         rules = check_order(self.order, settings).anomalies
         kept = tuple(a for a in rules if a.field not in unreadable)
         return OrderCheck(order=self.order, anomalies=self.extraction_anomalies + kept)
+
+    @property
+    def decided(self) -> bool:
+        """L'ADV a validé la commande (elle est « validée » ou « envoyée »)."""
+        return self.stage is not Stage.DRAFT
 
     def status(self, settings: RuleSettings | None = None) -> Status:
         if self.stage is Stage.SENT:

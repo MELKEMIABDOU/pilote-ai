@@ -12,6 +12,9 @@ from pathlib import Path
 from app.adapters.extraction.pdf_text import PdfTextExtractor, has_text
 from app.ports.extraction import DocumentExtractor, ExtractedDocument
 
+# Formats de bon de commande acceptés (page web, boîte mail).
+ORDER_FILE_SUFFIXES = frozenset({".pdf", ".xlsx", ".docx", ".html", ".htm", ".eml", ".txt", ".md"})
+
 
 class OrderDocumentExtractor:
     def __init__(self, docling: DocumentExtractor, pdf_text: DocumentExtractor | None = None):

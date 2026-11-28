@@ -13,6 +13,31 @@ Copilote qui prépare et contrôle les bons de commande B2B pour les équipes AD
 
 Pas encore fait : vrai ERP, connexion des utilisateurs.
 
+## Recevoir les commandes par mail
+
+Déposer les mails (`.eml`, « Enregistrer sous » dans Outlook ou Thunderbird) dans `data/inbox/`,
+puis cliquer **📥 Relever la boîte mail** sur la page, ou :
+
+```powershell
+uv run python -m app.cli relever
+```
+
+- chaque pièce jointe au bon format (PDF, Excel, Word…) devient une commande à revoir ; sans
+  pièce jointe, c'est le texte du mail qui est lu ;
+- un mail relevé deux fois ne crée pas de doublon (identifiant = Message-ID) ;
+- mail traité → `data/inbox/traités/` ; document illisible → `data/inbox/erreurs/` (+ raison) ;
+  Ollama arrêté → le mail reste dans la boîte et sera relu au prochain relevé.
+
+Pas encore fait : connexion directe à une vraie boîte (IMAP).
+
+## Tri automatique (mode observation)
+
+À la réception, le copilote note si la commande **aurait pu passer seule** (🤖) : aucune
+anomalie, client connu avec tarif, total HT sous le plafond (`COPILOTE_AUTO_MAX_TOTAL_HT`,
+1 000 € par défaut). Il n'envoie rien : l'ADV valide tout. La page d'accueil affiche la part des
+commandes « simples » validées **sans aucune correction**. Proche de 100 % sur beaucoup de
+commandes = on pourra activer l'envoi automatique pour elles.
+
 ## Profils clients (tarifs)
 
 Dans `config/clients.json`, chaque client a son tarif HT par référence, un minimum de commande

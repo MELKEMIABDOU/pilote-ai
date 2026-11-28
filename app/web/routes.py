@@ -16,6 +16,8 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
+from app.adapters.extraction.order_document import ORDER_FILE_SUFFIXES
+from app.application.collect_mail import collect_mail
 from app.application.review_order import ReviewService
 from app.domain.errors import CopiloteError
 from app.domain.grouping import group_anomalies
@@ -29,7 +31,7 @@ templates.env.filters["eur"] = lambda v: "—" if v is None else format_eur(v)
 templates.env.filters["rate"] = lambda v: "—" if v is None else format_rate(v)
 templates.env.filters["plain"] = lambda v: "" if v is None else str(v)
 
-ACCEPTED = {".pdf", ".xlsx", ".docx", ".html", ".htm", ".eml", ".txt", ".md"}
+ACCEPTED = ORDER_FILE_SUFFIXES
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 HEADER_FIELDS = (
     ("customer_name", "Client"),
@@ -59,7 +61,7 @@ def _back(review_id: str, error: str | None = None) -> RedirectResponse:
 
 
 @router.get("/", response_class=HTMLResponse)
-def home(request: Request, erreur: str | None = None) -> Response:
+def home(request: Request, erreur: str | None = None, info: str | None = None) -> Response:
     reviews = _service(request).all()
     return templates.TemplateResponse(
         request,
@@ -68,7 +70,10 @@ def home(request: Request, erreur: str | None = None) -> Response:
             # (revue, statut) : le statut tient compte du tarif du client.
             "rows": [(review, _service(request).status(review)) for review in reviews],
             "error": erreur,
+            "info": info,
+            "inbox_dir": request.app.state.inbox_dir_label,
             "accepted": ACCEPTED,
+            "observation": _service(request).observation(),
         },
     )
 
@@ -92,6 +97,14 @@ def upload(request: Request, document: Annotated[UploadFile, File()]) -> Respons
     except CopiloteError as exc:
         return RedirectResponse(f"/?erreur={quote(f'{name} : {exc}')}", 303)
     return _back(review.id)
+
+
+@router.post("/boite")
+def collect(request: Request) -> Response:
+    """Relève la boîte mail : chaque mail devient une ou plusieurs commandes à revoir."""
+    report = collect_mail(request.app.state.inbox, _service(request))
+    message = report.summary + "".join(f" — {failure}" for failure in report.failed)
+    return RedirectResponse(f"/?info={quote(message)}", status_code=303)
 
 
 @router.get("/commandes/{review_id}", response_class=HTMLResponse)

@@ -37,4 +37,5 @@ def build_review_service(settings: Settings) -> ReviewService:
         repository=SqliteReviewRepository(settings.review_db_path),
         erp=FakeERP(settings.erp_db_path),
         customers=JsonCustomerDirectory(settings.customers_path),
+        auto_max_total_ht=settings.auto_max_total_ht,
     )

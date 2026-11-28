@@ -14,6 +14,7 @@ import logging
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 from app.application.extract_order import ExtractionOutcome
@@ -22,6 +23,12 @@ from app.domain.errors import ConflictError, ReviewError
 from app.domain.models import PurchaseOrder
 from app.domain.review import OrderReview, Stage, Status
 from app.domain.rules import OrderCheck, RuleSettings
+from app.domain.triage import (
+    DEFAULT_MAX_TOTAL_HT,
+    ObservationStats,
+    observation_stats,
+    triage,
+)
 from app.ports.customers import CustomerDirectory
 from app.ports.reviews import ERP, ReviewRepository
 
@@ -42,19 +49,29 @@ class ReviewService:
         repository: ReviewRepository,
         erp: ERP,
         customers: CustomerDirectory | None = None,
+        auto_max_total_ht: Decimal = DEFAULT_MAX_TOTAL_HT,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._read = read
         self._repository = repository
         self._erp = erp
         self._customers = customers
+        self._auto_max_total_ht = auto_max_total_ht
         self._clock = clock
 
-    def receive(self, path: Path, *, source: str, by: str) -> OrderReview:
-        """Lit le document avec le LLM et enregistre la commande « à corriger » ou « prête »."""
+    def receive(
+        self, path: Path, *, source: str, by: str, review_id: str | None = None
+    ) -> OrderReview:
+        """Lit le document avec le LLM et enregistre la commande « à corriger » ou « prête ».
+
+        ``review_id`` fixe (ex. calculé depuis le mail) : si cette commande existe déjà, on la
+        renvoie sans relire le document. Un mail relevé deux fois = une seule commande.
+        """
+        if review_id is not None and (existing := self._repository.get(review_id)) is not None:
+            return existing
         outcome = self._read(path)
         review = OrderReview.receive(
-            id=uuid.uuid4().hex,
+            id=review_id or uuid.uuid4().hex,
             source=source,
             order=outcome.order,
             extraction_anomalies=outcome.anomalies,
@@ -62,6 +79,10 @@ class ReviewService:
             at=self._clock(),
             detail=f"{source} lu par {outcome.model_name} en {outcome.seconds:.1f} s",
         )
+        # Mode observation : le verdict est noté À LA RÉCEPTION, avant toute correction.
+        settings = self.settings_for(review.order)
+        verdict = triage(review.check(settings), settings, max_total_ht=self._auto_max_total_ht)
+        review = review.model_copy(update={"triage": verdict})
         self._repository.add(review)
         return review
 
@@ -89,6 +110,10 @@ class ReviewService:
 
     def status(self, review: OrderReview) -> Status:
         return review.status(self.settings_for(review.order))
+
+    def observation(self) -> ObservationStats:
+        """Le tri automatique avait-il raison ? (commandes déjà validées par l'ADV)"""
+        return observation_stats(self._repository.all())
 
     def correct(
         self, review_id: str, corrections: dict[str, str], *, by: str, version: int

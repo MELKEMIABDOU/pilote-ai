@@ -12,6 +12,7 @@
     .s-prête { background: #e3f4e1; color: #1d5e17; }
     .s-validée { background: #fff3cd; color: #6b4e00; }
     .s-envoyée { background: #dbe8ff; color: #123f8a; }
+    .info { background: #dbe8ff; color: #123f8a; padding: .75rem 1rem; border-radius: .4rem; }
     .error { background: #fde2e1; color: #8a1c13; padding: .75rem 1rem; border-radius: .4rem; }
     table input { margin: 0; padding: .3rem .4rem; height: auto; font-size: .9rem; }
     td.blocked { border-left: 4px solid #c0392b; }
@@ -27,6 +28,7 @@
   </header>
   <main class="container">
     {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    {% if info %}<p class="info" role="status">{{ info }}</p>{% endif %}
     {% block content %}{% endblock %}
   </main>
   <script>

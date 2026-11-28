@@ -4,6 +4,7 @@ uv run python -m app.cli index documents/rapport.pdf --client client-a
 uv run python -m app.cli index documents/*.pdf --client client-a --reindex
 uv run python -m app.cli search "Quel est le prix du riz ?" --client client-a
 uv run python -m app.cli controler documents/commande.pdf
+uv run python -m app.cli relever    # lit les mails déposés dans data/inbox/
 """
 
 from __future__ import annotations
@@ -113,9 +114,25 @@ def _control(args: argparse.Namespace, settings: Settings) -> int:
     return 1 if failures else 0
 
 
+def _collect(settings: Settings) -> int:
+    # Imports ici : seule cette commande a besoin de la boîte mail et du service de revue.
+    from app.adapters.mail.folder import FolderInbox
+    from app.application.collect_mail import collect_mail
+    from app.review_container import build_review_service
+
+    inbox = FolderInbox(settings.inbox_dir, settings.upload_dir / "mail")
+    report = collect_mail(inbox, build_review_service(settings))
+    print(report.summary + " — à revoir sur http://127.0.0.1:8000/")
+    for failure in report.failed:
+        print(f"ERREUR  {failure}", file=sys.stderr)
+    return 1 if report.failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="Copilote ADV")
     commands = parser.add_subparsers(dest="command", required=True)
+
+    commands.add_parser("relever", help="lire les mails déposés dans la boîte (data/inbox)")
 
     control = commands.add_parser("controler", help="lire et contrôler des bons de commande")
     control.add_argument("files", nargs="+", type=Path)
@@ -136,6 +153,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "controler":
             return _control(args, settings)
+        if args.command == "relever":
+            return _collect(settings)
         with build_rag_services(settings) as services:
             return _index(services, args) if args.command == "index" else _search(services, args)
     except (CopiloteError, ValueError) as exc:

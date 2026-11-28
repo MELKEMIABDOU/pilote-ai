@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.adapters.mail.folder import FolderInbox
 from app.api.routes import health
 from app.application.review_order import ReviewService
 from app.config import Settings, get_settings
@@ -40,6 +41,8 @@ def create_app(
     application = FastAPI(title=settings.app_name, lifespan=lifespan)
     application.state.adv_user = settings.adv_user
     application.state.upload_dir = settings.upload_dir
+    application.state.inbox_dir_label = str(settings.inbox_dir)
+    application.state.inbox = FolderInbox(settings.inbox_dir, settings.upload_dir / "mail")
     application.include_router(health.router)
     application.include_router(web.router)
     return application
