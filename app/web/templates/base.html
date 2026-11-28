@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Copilote ADV{% endblock %}</title>
+  {# Pico.css : style gratuit, sans classes à apprendre. Sans internet, la page reste utilisable. #}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2.0.6/css/pico.min.css">
+  <style>
+    .badge { padding: .1rem .5rem; border-radius: .4rem; font-size: .85rem; white-space: nowrap; }
+    .s-à-corriger { background: #fde2e1; color: #8a1c13; }
+    .s-prête { background: #e3f4e1; color: #1d5e17; }
+    .s-validée { background: #fff3cd; color: #6b4e00; }
+    .s-envoyée { background: #dbe8ff; color: #123f8a; }
+    .error { background: #fde2e1; color: #8a1c13; padding: .75rem 1rem; border-radius: .4rem; }
+    table input { margin: 0; padding: .3rem .4rem; height: auto; font-size: .9rem; }
+    td.blocked { border-left: 4px solid #c0392b; }
+    .small { font-size: .85rem; color: var(--pico-muted-color); }
+  </style>
+</head>
+<body>
+  <header class="container">
+    <nav>
+      <ul><li><a href="/"><strong>Copilote ADV</strong></a></li></ul>
+      <ul><li class="small">Lecture par IA locale — l'ADV valide avant tout envoi</li></ul>
+    </nav>
+  </header>
+  <main class="container">
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <script>
+    // Un formulaire envoyé ne peut pas être renvoyé par un double clic (le serveur le refuse
+    // de toute façon : c'est juste plus clair pour l'ADV).
+    document.querySelectorAll("form").forEach(form => form.addEventListener("submit", () => {
+      form.querySelectorAll("button").forEach(b => { b.disabled = true; b.setAttribute("aria-busy", "true"); });
+    }));
+  </script>
+</body>
+</html>

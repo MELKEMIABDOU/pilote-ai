@@ -253,9 +253,11 @@ def _to_order(draft: OrderDraft, raw_text: str) -> tuple[PurchaseOrder, list[Ano
         )
 
     customer_code = draft.customer_code
-    if customer_code and _normalize(customer_code) == _normalize(draft.document_number or ""):
-        # Confusion fréquente du modèle : le n° de commande recopié aussi comme code client.
-        logger.info("customer code equal to the order number: ignored")
+    copied_from = {_normalize(draft.document_number or ""), _normalize(draft.customer_name or "")}
+    if customer_code and _normalize(customer_code) in copied_from:
+        # Confusion fréquente du modèle : le n° de commande ou le NOM du client recopié aussi
+        # comme code client (vu sur un vrai bon de commande).
+        logger.info("customer code copied from another field: ignored")
         customer_code = None
 
     order = PurchaseOrder(

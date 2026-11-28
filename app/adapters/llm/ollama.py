@@ -75,6 +75,13 @@ class OllamaLLM:
             ) from exc
         except httpx.TimeoutException as exc:
             raise LLMError(f"Ollama n'a pas répondu à temps (modèle {self._model}).") from exc
+        except httpx.HTTPError as exc:
+            # Ex. Ollama s'arrête en pleine réponse (RemoteProtocolError) : message clair
+            # plutôt qu'une erreur technique (et une page 500 dans l'interface ADV).
+            raise LLMError(
+                f"Ollama s'est interrompu pendant la lecture ({type(exc).__name__}) : "
+                "relancer Ollama puis réessayer."
+            ) from exc
 
         if response.status_code == httpx.codes.NOT_FOUND:
             raise LLMError(

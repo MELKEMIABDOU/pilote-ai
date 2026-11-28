@@ -23,9 +23,6 @@ BLOCKING, WARNING = Severity.BLOCKING, Severity.WARNING
 # ex. livraison intracommunautaire ou export — à vérifier, d'où un avertissement dédié).
 FRENCH_VAT_RATES = frozenset(Decimal(rate) for rate in ("20", "10", "5.5", "2.1", "0"))
 
-# Anomalies qui rendent le TTC calculé faux.
-_VAT_BLOCKING_CODES = frozenset({"UNKNOWN_VAT_RATE"})
-
 
 class RuleSettings(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -50,12 +47,14 @@ class OrderCheck(BaseModel):
 
     @property
     def reliable_total_ttc(self) -> Decimal | None:
-        """Le TTC calculé, sauf si un taux de TVA est invalide.
+        """Le TTC calculé, sauf si un taux de TVA est douteux.
 
-        Un TTC calculé avec un taux faux (ex. 19,6 %) aurait l'air juste : un ADV pressé
-        pourrait le recopier. On préfère ne rien afficher et dire pourquoi.
+        Un TTC calculé avec un taux faux aurait l'air juste : un ADV pressé pourrait le
+        recopier. On préfère ne rien afficher. « Douteux » = une anomalie BLOQUANTE sur un
+        taux de TVA, qu'elle vienne des contrôles (19,6 % : taux inconnu) ou de la lecture
+        (0 % inventé par le modèle sur un document sans TVA).
         """
-        if any(a.code in _VAT_BLOCKING_CODES for a in self.anomalies):
+        if any(a.severity is BLOCKING and a.field.endswith(".vat_rate") for a in self.anomalies):
             return None
         return self.order.computed_total_ttc
 

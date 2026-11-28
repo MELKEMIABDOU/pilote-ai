@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<article>
+  <h2>Recevoir un bon de commande</h2>
+  <form method="post" action="/commandes" enctype="multipart/form-data">
+    <input type="file" name="document" required accept="{{ accepted | sort | join(',') }}">
+    <button type="submit">Lire la commande</button>
+    <p class="small">PDF, Excel, Word, HTML ou email (.eml). La lecture prend environ 30 à 60 s.</p>
+  </form>
+</article>
+
+<h2>Commandes</h2>
+{% if not reviews %}
+  <p>Aucune commande pour l'instant.</p>
+{% else %}
+<div class="overflow-auto">
+<table>
+  <thead>
+    <tr><th>Reçue le</th><th>Document</th><th>Client</th><th>N° de commande</th>
+        <th>Total HT calculé</th><th>Statut</th></tr>
+  </thead>
+  <tbody>
+  {% for review in reviews %}
+    {% set status = review.status() %}
+    <tr>
+      <td>{{ review.events[0].at.strftime("%d/%m/%Y %H:%M") }}</td>
+      <td><a href="/commandes/{{ review.id }}">{{ review.source }}</a></td>
+      <td>{{ review.order.customer_name or "—" }}</td>
+      <td>{{ review.order.document_number or "—" }}</td>
+      <td>{{ review.order.computed_total_ht | eur }}</td>
+      <td><span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span>
+        {% if review.erp_reference %}<span class="small">{{ review.erp_reference }}</span>{% endif %}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+{% endblock %}

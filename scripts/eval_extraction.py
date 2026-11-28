@@ -122,6 +122,7 @@ def run(
     ``pause_seconds`` : repos entre deux commandes, pour laisser le PC refroidir.
     """
     from app.adapters.extraction.docling import DoclingExtractor
+    from app.adapters.extraction.order_document import OrderDocumentExtractor
     from app.adapters.llm.ollama import OllamaLLM
     from app.application.extract_order import ExtractOrder, review_extracted_order
 
@@ -136,7 +137,7 @@ def run(
         if name not in {s.filename for s in results[model]}
     }
     print(f"Lecture des {len(todo)} documents restants avec Docling…")
-    extractor = DoclingExtractor()
+    extractor = OrderDocumentExtractor(DoclingExtractor())  # comme l'application
     documents = {name: extractor.extract(ORDERS / name) for name in expected_all if name in todo}
 
     for model in models:

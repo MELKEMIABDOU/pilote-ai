@@ -1,0 +1,119 @@
+"""Cas d'usage de la revue ADV : recevoir, corriger, vérifier, valider et envoyer à l'ERP.
+
+L'ordre des étapes de ``validate_and_send`` est ce qui rend l'envoi sûr :
+1. on ENREGISTRE « validée » (avec contrôle de version : un double clic échoue ici) ;
+2. on envoie à l'ERP avec une clé d'idempotence = l'id de la revue ;
+3. on enregistre « envoyée ».
+Si le PC s'éteint entre 1 et 3, la revue reste « validée » : ``resume_pending`` la renvoie
+au démarrage avec la MÊME clé, et l'ERP ne crée pas de doublon.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+
+from app.application.extract_order import ExtractionOutcome
+from app.domain.errors import ConflictError, ReviewError
+from app.domain.review import OrderReview, Stage
+from app.ports.reviews import ERP, ReviewRepository
+
+logger = logging.getLogger(__name__)
+
+ReadOrder = Callable[[Path], ExtractionOutcome]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+class ReviewService:
+    def __init__(
+        self,
+        *,
+        read: ReadOrder,
+        repository: ReviewRepository,
+        erp: ERP,
+        clock: Callable[[], datetime] = _now,
+    ) -> None:
+        self._read = read
+        self._repository = repository
+        self._erp = erp
+        self._clock = clock
+
+    def receive(self, path: Path, *, source: str, by: str) -> OrderReview:
+        """Lit le document avec le LLM et enregistre la commande « à corriger » ou « prête »."""
+        outcome = self._read(path)
+        review = OrderReview.receive(
+            id=uuid.uuid4().hex,
+            source=source,
+            order=outcome.order,
+            extraction_anomalies=outcome.anomalies,
+            by=by,
+            at=self._clock(),
+            detail=f"{source} lu par {outcome.model_name} en {outcome.seconds:.1f} s",
+        )
+        self._repository.add(review)
+        return review
+
+    def get(self, review_id: str) -> OrderReview:
+        review = self._repository.get(review_id)
+        if review is None:
+            raise ReviewError(f"commande {review_id} introuvable")
+        return review
+
+    def all(self) -> list[OrderReview]:
+        return self._repository.all()
+
+    def correct(
+        self, review_id: str, corrections: dict[str, str], *, by: str, version: int
+    ) -> OrderReview:
+        """Applique toutes les corrections du formulaire d'un coup (une seule version)."""
+        review = self._load(review_id, version)
+        updated = review
+        for field, text in corrections.items():
+            updated = updated.correct(field, text, by=by, at=self._clock())
+        if updated is not review:
+            self._repository.save(updated, expected_version=review.version)
+        return updated
+
+    def acknowledge(self, review_id: str, index: int, *, by: str, version: int) -> OrderReview:
+        review = self._load(review_id, version)
+        updated = review.acknowledge(index, by=by, at=self._clock())
+        self._repository.save(updated, expected_version=review.version)
+        return updated
+
+    def validate_and_send(self, review_id: str, *, by: str, version: int) -> OrderReview:
+        review = self._load(review_id, version)
+        validated = review.approve(by=by, at=self._clock())
+        self._repository.save(validated, expected_version=review.version)  # étape 1
+        return self._send(validated)  # étapes 2 et 3
+
+    def resume_pending(self) -> list[OrderReview]:
+        """Au démarrage : renvoie les commandes restées « validées » (arrêt pendant l'envoi)."""
+        resumed = []
+        for review in self._repository.all():
+            if review.stage is Stage.VALIDATED:
+                logger.warning("resuming ERP submission", extra={"review": review.id})
+                resumed.append(self._send(review))
+        return resumed
+
+    def _send(self, review: OrderReview) -> OrderReview:
+        reference = self._erp.submit(review.order, idempotency_key=review.id)
+        sent = review.mark_sent(reference, at=self._clock())
+        if sent is not review:
+            self._repository.save(sent, expected_version=review.version)
+        return sent
+
+    def _load(self, review_id: str, version: int) -> OrderReview:
+        """La revue, si la page de l'ADV affichait bien la dernière version."""
+        review = self.get(review_id)
+        if review.version != version:
+            raise ConflictError(
+                "la commande a été modifiée entre-temps (autre onglet ou double clic) : "
+                "recharger la page"
+            )
+        return review

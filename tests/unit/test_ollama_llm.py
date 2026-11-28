@@ -84,3 +84,12 @@ def test_invalid_answers_are_errors(content: str) -> None:
         llm_answering(lambda request: chat_reply(content)).generate_json(
             system="s", prompt="p", schema=SCHEMA
         )
+
+
+def test_ollama_stopping_mid_answer_gives_a_clear_error() -> None:
+    # Vu en vrai : Ollama s'est arrêté pendant l'évaluation.
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+
+    with pytest.raises(LLMError, match="relancer Ollama"):
+        llm_answering(handler).generate_json(system="sys", prompt="doc", schema=SCHEMA)

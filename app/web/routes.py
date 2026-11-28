@@ -1,0 +1,148 @@
+"""Pages web de la revue ADV (HTML rendu côté serveur, formulaires classiques).
+
+Pas de logique métier ici : chaque route appelle ``ReviewService`` et affiche le résultat.
+Après chaque action (POST), on redirige vers la page de la commande (« POST → redirect →
+GET ») : recharger la page ne renvoie pas le formulaire une 2ᵉ fois.
+"""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+
+from app.application.review_order import ReviewService
+from app.domain.errors import CopiloteError
+from app.domain.models import Severity
+from app.domain.review import OrderReview, Stage
+from app.domain.rules import format_eur, format_rate
+
+router = APIRouter(tags=["revue ADV"])
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates.env.filters["eur"] = lambda v: "—" if v is None else format_eur(v)
+templates.env.filters["rate"] = lambda v: "—" if v is None else format_rate(v)
+templates.env.filters["plain"] = lambda v: "" if v is None else str(v)
+
+ACCEPTED = {".pdf", ".xlsx", ".docx", ".html", ".htm", ".eml", ".txt", ".md"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+HEADER_FIELDS = (
+    ("customer_name", "Client"),
+    ("customer_code", "Code client"),
+    ("document_number", "N° de commande"),
+    ("order_date", "Date de commande"),
+    ("requested_delivery_date", "Livraison souhaitée"),
+    ("total_ht", "Total HT écrit"),
+    ("total_ttc", "Total TTC écrit"),
+)
+LINE_FIELDS = ("product_code", "description", "quantity", "unit_price", "vat_rate", "line_total")
+
+
+def _service(request: Request) -> ReviewService:
+    service: ReviewService = request.app.state.reviews
+    return service
+
+
+def _user(request: Request) -> str:
+    user: str = request.app.state.adv_user
+    return user
+
+
+def _back(review_id: str, error: str | None = None) -> RedirectResponse:
+    url = f"/commandes/{review_id}" + (f"?erreur={quote(error)}" if error else "")
+    return RedirectResponse(url, status_code=303)
+
+
+@router.get("/", response_class=HTMLResponse)
+def home(request: Request, erreur: str | None = None) -> Response:
+    reviews = _service(request).all()
+    return templates.TemplateResponse(
+        request, "index.html", {"reviews": reviews, "error": erreur, "accepted": ACCEPTED}
+    )
+
+
+@router.post("/commandes")
+def upload(request: Request, document: Annotated[UploadFile, File()]) -> Response:
+    name = Path(document.filename or "document").name  # jamais de chemin venant du client
+    suffix = Path(name).suffix.lower()
+    if suffix not in ACCEPTED:
+        return RedirectResponse(f"/?erreur={quote(f'format {suffix or "?"} non accepté')}", 303)
+    content = document.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        return RedirectResponse(f"/?erreur={quote('fichier trop gros (10 Mo max)')}", 303)
+
+    upload_dir: Path = request.app.state.upload_dir
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    stored = upload_dir / f"{uuid.uuid4().hex}{suffix}"  # nom généré : pas d'écrasement
+    stored.write_bytes(content)
+    try:
+        review = _service(request).receive(stored, source=name, by=_user(request))
+    except CopiloteError as exc:
+        return RedirectResponse(f"/?erreur={quote(f'{name} : {exc}')}", 303)
+    return _back(review.id)
+
+
+@router.get("/commandes/{review_id}", response_class=HTMLResponse)
+def show(request: Request, review_id: str, erreur: str | None = None) -> Response:
+    try:
+        review = _service(request).get(review_id)
+    except CopiloteError as exc:
+        return RedirectResponse(f"/?erreur={quote(str(exc))}", 303)
+    return templates.TemplateResponse(request, "review.html", _context(review, erreur))
+
+
+@router.post("/commandes/{review_id}/corriger")
+async def correct(request: Request, review_id: str) -> Response:
+    form = await request.form()
+    version = int(str(form.get("version", "0")))
+    corrections = {
+        key.removeprefix("f:"): str(value) for key, value in form.items() if key.startswith("f:")
+    }
+    try:
+        _service(request).correct(review_id, corrections, by=_user(request), version=version)
+    except CopiloteError as exc:
+        return _back(review_id, str(exc))
+    return _back(review_id)
+
+
+@router.post("/commandes/{review_id}/verifier")
+def acknowledge(
+    request: Request,
+    review_id: str,
+    index: Annotated[int, Form()],
+    version: Annotated[int, Form()],
+) -> Response:
+    try:
+        _service(request).acknowledge(review_id, index, by=_user(request), version=version)
+    except CopiloteError as exc:
+        return _back(review_id, str(exc))
+    return _back(review_id)
+
+
+@router.post("/commandes/{review_id}/valider")
+def validate(request: Request, review_id: str, version: Annotated[int, Form()]) -> Response:
+    try:
+        _service(request).validate_and_send(review_id, by=_user(request), version=version)
+    except CopiloteError as exc:
+        return _back(review_id, str(exc))
+    return _back(review_id)
+
+
+def _context(review: OrderReview, error: str | None) -> dict[str, object]:
+    check = review.check()
+    return {
+        "review": review,
+        "check": check,
+        "status": review.status(),
+        "editable": review.stage is Stage.DRAFT,
+        "error": error,
+        "header_fields": HEADER_FIELDS,
+        "line_fields": LINE_FIELDS,
+        # check.anomalies = anomalies de lecture (qu'on peut « vérifier ») PUIS contrôles.
+        "rule_anomalies": check.anomalies[len(review.extraction_anomalies) :],
+        "blocking": Severity.BLOCKING,
+    }

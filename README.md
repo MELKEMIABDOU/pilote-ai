@@ -7,9 +7,35 @@ Copilote qui prépare et contrôle les bons de commande B2B pour les équipes AD
   un serveur MCP pour les agents ;
 - le modèle de bon de commande et ses contrôles sont faits ;
 - un LLM local lit un bon de commande (PDF, Excel, Word, HTML, email) et le code le contrôle
-  (voir « Lire et contrôler une commande »).
+  (voir « Lire et contrôler une commande ») ;
+- une page web locale permet à l'ADV de corriger, valider et envoyer la commande à un
+  **faux ERP** (voir « Valider une commande »).
 
-Pas encore fait : ERP, écran de validation humaine.
+Pas encore fait : vrai ERP, connexion des utilisateurs, profil client (tarifs, plafonds).
+
+## Valider une commande (page ADV)
+
+```powershell
+ollama serve                              # dans un autre terminal, si Ollama n'est pas lancé
+uv run uvicorn app.main:app
+```
+
+Ouvrir http://127.0.0.1:8000/ : envoyer un bon de commande, corriger les valeurs, cocher
+« J'ai vérifié » sur les alertes de lecture, puis **Valider et envoyer à l'ERP**.
+
+```
+À CORRIGER ⇄ PRÊTE ──valider──> VALIDÉE ──envoi ERP──> ENVOYÉE
+```
+
+| Garantie | Comment |
+|---|---|
+| Pas de validation avec une anomalie bloquante | règle dans le domaine (`app/domain/review.py`), pas dans la page |
+| Pas de double envoi | version vérifiée à chaque action + clé d'idempotence unique dans l'ERP |
+| Trace de chaque décision | journal : qui, quand, ancienne → nouvelle valeur |
+| Reprise après un arrêt | tout est dans SQLite ; une commande « validée » non envoyée est renvoyée au démarrage, avec la même clé |
+
+Données : `data/reviews.db` (revues), `data/fake_erp.db` (faux ERP), `data/uploads/`.
+Pour repartir de zéro : supprimer ces fichiers.
 
 ## Lire et contrôler une commande
 
@@ -227,7 +253,7 @@ uv run mypy
 uv run uvicorn app.main:app --reload
 ```
 
-Puis ouvrir http://127.0.0.1:8000/health et http://127.0.0.1:8000/docs.
+Puis ouvrir http://127.0.0.1:8000/ (page ADV), /health et /docs.
 
 ## Structure
 

@@ -28,5 +28,13 @@ class VectorStoreError(CopiloteError):
     """Le stockage vectoriel est incohérent (ex. base créée avec un autre modèle d'embeddings)."""
 
 
+class ReviewError(CopiloteError, ValueError):
+    """Action refusée sur une commande (ex. valider avec une anomalie bloquante)."""
+
+
+class ConflictError(CopiloteError):
+    """La commande a été modifiée entre-temps (autre onglet, double clic) : recharger."""
+
+
 class MissingDependencyError(CopiloteError, RuntimeError):
     """Une dépendance optionnelle (ex. l'extra ``rag``) n'est pas installée."""

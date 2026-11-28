@@ -9,6 +9,7 @@ from pathlib import Path
 from types import TracebackType
 
 from app.adapters.extraction.docling import DoclingExtractor
+from app.adapters.extraction.order_document import OrderDocumentExtractor
 from app.adapters.llm.ollama import OllamaLLM
 from app.application.extract_order import ExtractionOutcome, ExtractOrder, review_extracted_order
 from app.config import Settings, get_settings
@@ -20,15 +21,20 @@ class OrderReader:
 
     def __init__(self, settings: Settings | None = None) -> None:
         settings = settings or get_settings()
-        self._extractor = DoclingExtractor(tokenizer_model=settings.embedding_model)
+        self._extractor = OrderDocumentExtractor(
+            DoclingExtractor(tokenizer_model=settings.embedding_model)
+        )
         self._llm = OllamaLLM(
             settings.llm_model, base_url=settings.ollama_url, gpu_layers=settings.llm_gpu_layers
         )
         self._extract = ExtractOrder(self._llm)
 
     def __call__(self, path: Path) -> tuple[ExtractionOutcome, OrderCheck]:
-        outcome = self._extract(self._extractor.extract(path))
+        outcome = self.read(path)
         return outcome, review_extracted_order(outcome)
+
+    def read(self, path: Path) -> ExtractionOutcome:
+        return self._extract(self._extractor.extract(path))
 
     def close(self) -> None:
         self._llm.close()

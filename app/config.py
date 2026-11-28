@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     # s'éteint sous la charge : plus lent, mais le GPU tire moins de puissance.
     llm_gpu_layers: int | None = None
 
+    # Revue ADV (page web locale)
+    review_db_path: Path = Path("data/reviews.db")
+    erp_db_path: Path = Path("data/fake_erp.db")  # faux ERP, en attendant le vrai
+    upload_dir: Path = Path("data/uploads")
+    adv_user: str = "adv"  # nom inscrit dans le journal (pas encore de connexion)
+
     # Serveur MCP : le SEUL client dont l'agent peut lire les documents (obligatoire pour le
     # lancer). Fixé par la configuration, jamais choisi par l'agent.
     mcp_client_id: str | None = None

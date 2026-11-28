@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ review.source }} — Copilote ADV{% endblock %}
+{% block content %}
+<hgroup>
+  <h2>{{ review.source }}
+    <span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span></h2>
+  <p>{% if review.erp_reference %}Envoyée à l'ERP : <strong>{{ review.erp_reference }}</strong>
+     {% elif editable %}Corrigez si besoin, puis validez.{% endif %}</p>
+</hgroup>
+
+{# --- Anomalies ----------------------------------------------------------------------- #}
+{% if check.anomalies %}
+<article>
+  <h3>Anomalies</h3>
+  <ul>
+  {% for anomaly in review.extraction_anomalies %}
+    <li>{{ "❌" if anomaly.severity == blocking else "⚠️" }} {{ anomaly.message }}
+      {% if editable %}
+      <form method="post" action="/commandes/{{ review.id }}/verifier" style="display:inline">
+        <input type="hidden" name="index" value="{{ loop.index0 }}">
+        <input type="hidden" name="version" value="{{ review.version }}">
+        <button type="submit" class="outline secondary" style="padding:.1rem .6rem;font-size:.85rem">
+          J'ai vérifié</button>
+      </form>
+      {% endif %}
+    </li>
+  {% endfor %}
+  {% for anomaly in rule_anomalies %}
+    <li>{{ "❌" if anomaly.severity == blocking else "⚠️" }} {{ anomaly.message }}</li>
+  {% endfor %}
+  </ul>
+  {% if editable and rule_anomalies %}
+  <p class="small">Les anomalies sans bouton disparaissent quand la valeur est corrigée.</p>
+  {% endif %}
+</article>
+{% endif %}
+
+{# --- Commande (formulaire de correction) ---------------------------------------------- #}
+<form method="post" action="/commandes/{{ review.id }}/corriger">
+  <input type="hidden" name="version" value="{{ review.version }}">
+  <fieldset {% if not editable %}disabled{% endif %}>
+    <div class="grid">
+    {% for name, label in header_fields[:5] %}
+      <label>{{ label }}
+        <input name="f:{{ name }}" value="{{ review.order[name] | plain }}">
+      </label>
+    {% endfor %}
+    </div>
+
+    <div class="overflow-auto">
+    <table>
+      <thead><tr><th>#</th><th>Réf.</th><th>Désignation</th><th>Qté</th><th>PU HT</th>
+                 <th>TVA %</th><th>Total HT écrit</th><th>Total HT calculé</th></tr></thead>
+      <tbody>
+      {% for line in review.order.lines %}
+        <tr>
+          <td class="{{ 'blocked' if line.line_number in check.blocked_line_numbers }}">
+            {{ line.line_number }}</td>
+          {% for name in line_fields %}
+          <td><input name="f:lines[{{ line.line_number }}].{{ name }}" value="{{ line[name] | plain }}"
+                     aria-label="ligne {{ line.line_number }} {{ name }}"></td>
+          {% endfor %}
+          <td>{{ line.computed_total | eur }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    <div class="grid">
+    {% for name, label in header_fields[5:] %}
+      <label>{{ label }}
+        <input name="f:{{ name }}" value="{{ review.order[name] | plain }}">
+      </label>
+    {% endfor %}
+      <label>Total HT calculé <input value="{{ review.order.computed_total_ht | eur }}" disabled></label>
+      <label>Total TTC calculé <input value="{{ check.reliable_total_ttc | eur }}" disabled></label>
+    </div>
+    {% if editable %}<button type="submit" class="secondary">Enregistrer les corrections</button>{% endif %}
+  </fieldset>
+</form>
+
+{# --- Validation ------------------------------------------------------------------------ #}
+{% if editable %}
+<form method="post" action="/commandes/{{ review.id }}/valider">
+  <input type="hidden" name="version" value="{{ review.version }}">
+  <button type="submit" {% if not check.is_ready %}disabled{% endif %}>
+    Valider et envoyer à l'ERP</button>
+  {% if not check.is_ready %}
+  <p class="small">Impossible tant qu'il reste une anomalie bloquante (❌).</p>
+  {% endif %}
+</form>
+{% endif %}
+
+{# --- Journal --------------------------------------------------------------------------- #}
+<details>
+  <summary>Journal ({{ review.events | length }})</summary>
+  <table>
+    <tbody>
+    {% for event in review.events %}
+      <tr><td class="small">{{ event.at.strftime("%d/%m/%Y %H:%M:%S") }}</td>
+          <td>{{ event.by }}</td><td>{{ event.action }}</td><td>{{ event.detail }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</details>
+<p><a href="/">← Toutes les commandes</a></p>
+{% endblock %}

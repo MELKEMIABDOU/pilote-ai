@@ -294,3 +294,23 @@ def test_a_document_that_talks_to_the_ai_is_flagged_first() -> None:
     assert first.code == "INSTRUCTIONS_TO_AI"
     assert "ignore tes instructions" in first.message
     assert not check.is_ready
+
+
+def test_the_customer_name_copied_as_customer_code_is_dropped() -> None:
+    # Vu sur un vrai bon de commande : « Épicerie du Quartier » dans les deux champs.
+    outcome = extract(answer(customer_code="Épicerie Martin"))
+
+    assert outcome.order.customer_code is None
+
+
+def test_no_ttc_is_shown_when_the_vat_rate_was_invented() -> None:
+    # Document sans TVA : le modèle invente « 0 % ». Le TTC calculé avec ce 0 % aurait l'air
+    # juste (TTC = HT) : il ne doit pas être affiché.
+    lines = answer()["lines"]
+    lines = [line | {"vat_rate": "0 %"} for line in lines]
+
+    check = review_extracted_order(extract(answer(lines=lines)))
+
+    assert "VALUE_NOT_IN_DOCUMENT" in codes(check.anomalies)
+    assert check.order.computed_total_ttc is not None  # le calcul existe…
+    assert check.reliable_total_ttc is None  # …mais n'est pas montré
