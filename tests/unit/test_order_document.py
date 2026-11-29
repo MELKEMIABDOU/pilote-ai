@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.adapters.extraction.order_document import OrderDocumentExtractor
+from app.adapters.extraction.pdf_text import _clean
 from app.ports.extraction import ExtractedDocument, ExtractedPage
 
 pytest.importorskip("pypdfium2")
@@ -55,3 +56,8 @@ def test_other_formats_go_to_docling() -> None:
     OrderDocumentExtractor(docling).extract(ORDERS / "o03_xlsx.xlsx")
 
     assert docling.calls == ["o03_xlsx.xlsx"]
+
+
+def test_a_hyphen_cut_at_the_end_of_a_line_is_restored() -> None:
+    assert _clean("ARC" + chr(0xFFFE) + "904 Bloc de glace") == "ARC-904 Bloc de glace"
+    assert _clean("dé" + chr(0xAD) + "gustation") == "dégustation"

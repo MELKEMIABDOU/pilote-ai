@@ -17,6 +17,7 @@ from app.config import Settings, get_settings
 from app.domain.errors import CopiloteError
 from app.domain.grouping import group_anomalies
 from app.domain.models import Severity
+from app.domain.review import REFUSAL_CODES
 from app.domain.rules import OrderCheck, format_eur, format_rate
 from app.logging_config import configure_logging
 from app.rag_container import RagServices, build_rag_services
@@ -60,7 +61,10 @@ def _search(services: RagServices, args: argparse.Namespace) -> int:
 def format_order_check(check: OrderCheck, *, source: str, model: str, seconds: float) -> str:
     """Le rapport affiché à l'ADV pour une commande lue et contrôlée."""
     order = check.order
-    status = "✅ PRÊTE À SAISIR" if check.is_ready else "❌ À CORRIGER"
+    if any(anomaly.code in REFUSAL_CODES for anomaly in check.anomalies):
+        status = "⛔ REFUSÉE (produit non vendu par le magasin)"
+    else:
+        status = "✅ PRÊTE À SAISIR" if check.is_ready else "❌ À CORRIGER"
     out = [
         f"=== {source} : {status} ===",
         f"Client : {order.customer_name or '—'}"

@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     session_secret_path: Path = Path("data/session_secret")  # clé de signature des sessions
     # Profils clients (tarif, minimum, blocage). Fichier absent = pas de contrôle de tarif.
     customers_path: Path = Path("config/clients.json")
+    # Catalogue fournisseur (produits vendus + TVA). Fichier absent = pas de contrôle.
+    catalogue_path: Path = Path("config/catalogue.json")
     # Tri automatique (mode observation) : plafond HT d'une commande « simple ».
     auto_max_total_ht: Decimal = Decimal("1000")
     # Tableau de bord : minutes de saisie MANUELLE d'une commande (pour estimer le temps gagné).

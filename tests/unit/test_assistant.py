@@ -14,10 +14,11 @@ from app.application.assistant import ReplyAssistant
 from app.application.reply_tools import build_tools, describe_order
 from app.application.review_order import ReviewService
 from app.config import Settings
+from app.domain.catalogue import Product
 from app.domain.customers import CustomerProfile
 from app.domain.errors import ConflictError, ReviewError
-from app.domain.models import PurchaseOrder
-from app.domain.rules import RuleSettings, check_order
+from app.domain.models import Anomaly, PurchaseOrder, Severity
+from app.domain.rules import OrderCheck, RuleSettings, check_order
 from app.main import create_app
 from tests.fixtures.orders import make_line, make_order
 from tests.unit.test_review_service import outcome_for
@@ -229,3 +230,31 @@ def test_internal_points_are_separated_from_what_to_ask_the_customer() -> None:
     assert "faire confirmer le prix unitaire de chaque ligne" in to_ask
     assert "fichier clients" not in to_ask
     assert "fichier clients" in internal
+
+
+def test_reading_problems_are_internal_not_asked_to_the_customer() -> None:
+    # Vu à l'essai réel : le mail demandait au client de confirmer des valeurs « introuvables »
+    # (un problème de lecture du copilote, pas du client).
+    not_found = Anomaly(
+        code="VALUE_NOT_IN_DOCUMENT",
+        severity=Severity.BLOCKING,
+        message="Ligne 1, quantité : « 2 » n'apparaît pas dans le document.",
+        field="lines[1].quantity",
+        line_number=1,
+    )
+    check = OrderCheck(order=TO_FIX, anomalies=(not_found,))
+
+    to_ask, internal = describe_order(check).split("Points INTERNES")
+
+    assert "« 2 »" not in to_ask
+    assert "« 2 »" in internal
+
+
+def test_the_agent_is_told_to_say_simply_that_we_do_not_sell_the_product() -> None:
+    catalogue = {"P019": Product(code="P019", name="Lessive 2 L", vat_rate=Decimal("20"))}
+    order = make_order(make_line(product_code="ARC-904"), total_ht="185.00", total_ttc=None)
+
+    text = describe_order(check_order(order, RuleSettings(catalogue=catalogue)))
+
+    assert "pas vendu par le magasin" in text
+    assert "nous ne vendons pas ce produit" in text

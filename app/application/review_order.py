@@ -21,10 +21,10 @@ from app.application.assistant import ReplyAssistant
 from app.application.dashboard import Dashboard, build_dashboard
 from app.application.extract_order import ExtractionOutcome
 from app.application.reply_tools import DocumentSearch, build_tools
-from app.domain.customers import find_customer
+from app.application.rule_settings import rule_settings_for
 from app.domain.errors import ConflictError, ReviewError
 from app.domain.models import PurchaseOrder
-from app.domain.review import OrderReview, Stage, Status
+from app.domain.review import REFUSED_MESSAGE, OrderReview, Stage, Status
 from app.domain.rules import OrderCheck, RuleSettings
 from app.domain.triage import (
     DEFAULT_MAX_TOTAL_HT,
@@ -32,6 +32,7 @@ from app.domain.triage import (
     observation_stats,
     triage,
 )
+from app.ports.catalogue import Catalogue
 from app.ports.customers import CustomerDirectory
 from app.ports.reviews import ERP, ReviewRepository
 
@@ -52,6 +53,7 @@ class ReviewService:
         repository: ReviewRepository,
         erp: ERP,
         customers: CustomerDirectory | None = None,
+        catalogue: Catalogue | None = None,
         auto_max_total_ht: Decimal = DEFAULT_MAX_TOTAL_HT,
         assistant: ReplyAssistant | None = None,
         search: DocumentSearch | None = None,
@@ -61,6 +63,7 @@ class ReviewService:
         self._repository = repository
         self._erp = erp
         self._customers = customers
+        self._catalogue = catalogue
         self._auto_max_total_ht = auto_max_total_ht
         self._assistant = assistant
         self._search = search
@@ -105,12 +108,11 @@ class ReviewService:
     # --- Contrôles avec le profil du client -------------------------------------------------
 
     def settings_for(self, order: PurchaseOrder) -> RuleSettings:
-        """Les réglages des règles pour CETTE commande : avec le tarif de son client.
+        """Les réglages des règles pour CETTE commande : tarif de son client + catalogue.
 
         Recalculé à chaque fois : si l'ADV corrige le nom du client, le bon tarif s'applique.
         """
-        profiles = self._customers.all() if self._customers else []
-        return RuleSettings(customer=find_customer(profiles, order), customers_known=bool(profiles))
+        return rule_settings_for(order, self._customers, self._catalogue)
 
     def check(self, review: OrderReview) -> OrderCheck:
         return review.check(self.settings_for(review.order))
@@ -131,6 +133,7 @@ class ReviewService:
     ) -> OrderReview:
         """Applique toutes les corrections du formulaire d'un coup (une seule version)."""
         review = self._load(review_id, version)
+        self._require_not_refused(review)
         updated = review
         for field, text in corrections.items():
             updated = updated.correct(field, text, by=by, at=self._clock())
@@ -147,8 +150,8 @@ class ReviewService:
         if self._assistant is None:
             raise ReviewError("assistant non configuré")
         review = self._load(review_id, version)
-        if self.status(review) is not Status.TO_FIX:
-            raise ReviewError("l'assistant sert aux commandes à corriger")
+        if self.status(review) not in {Status.TO_FIX, Status.REFUSED}:
+            raise ReviewError("l'assistant sert aux commandes à corriger ou refusées")
         settings = self.settings_for(review.order)
         tools = build_tools(review.check(settings), settings.customer, self._search)
         reply = self._assistant(tools)  # plusieurs appels au LLM : peut prendre une minute
@@ -158,6 +161,7 @@ class ReviewService:
 
     def acknowledge(self, review_id: str, index: int, *, by: str, version: int) -> OrderReview:
         review = self._load(review_id, version)
+        self._require_not_refused(review)
         updated = review.acknowledge(index, by=by, at=self._clock())
         self._repository.save(updated, expected_version=review.version)
         return updated
@@ -185,6 +189,10 @@ class ReviewService:
         if sent is not review:
             self._repository.save(sent, expected_version=review.version)
         return sent
+
+    def _require_not_refused(self, review: OrderReview) -> None:
+        if self.status(review) is Status.REFUSED:
+            raise ReviewError(REFUSED_MESSAGE)
 
     def _load(self, review_id: str, version: int) -> OrderReview:
         """La revue, si la page de l'ADV affichait bien la dernière version."""

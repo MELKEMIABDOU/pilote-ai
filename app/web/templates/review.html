@@ -5,6 +5,8 @@
   <h2>{{ review.source }}
     <span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span></h2>
   <p>{% if review.erp_reference %}Envoyée à l'ERP : <strong>{{ review.erp_reference }}</strong>
+     {% elif refused %}⛔ <strong>Commande refusée</strong> : elle contient un produit que le
+       magasin ne vend pas. Pas de correction ni de validation : préparez la réponse au client.
      {% elif editable %}Corrigez si besoin, puis validez.{% endif %}</p>
   {% if review.triage %}
   <p class="small">🤖 Tri automatique (observation) :

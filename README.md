@@ -109,6 +109,8 @@ et, si besoin, un motif de blocage (prix **entre guillemets**, ex. `"1.85"`) :
 
 | Contrôle | Gravité |
 |---|---|
+| Référence inconnue du catalogue (`config/catalogue.json`) | bloquant |
+| TVA ≠ taux du produit au catalogue | bloquant |
 | Prix ≠ tarif du client | bloquant |
 | Client bloqué | bloquant |
 | Produit absent du tarif, commande sous le minimum, client inconnu | avertissement |

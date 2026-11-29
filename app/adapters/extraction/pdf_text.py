@@ -33,7 +33,7 @@ class PdfTextExtractor:
             pages = tuple(
                 ExtractedPage(
                     page_number=number,
-                    markdown=pdf[number - 1].get_textpage().get_text_range().strip(),
+                    markdown=_clean(pdf[number - 1].get_textpage().get_text_range()),
                 )
                 for number in range(1, len(pdf) + 1)
             )
@@ -42,6 +42,13 @@ class PdfTextExtractor:
         return ExtractedDocument(
             source=path.name, source_type="file", file_type=".pdf", pages=pages
         )
+
+
+def _clean(text: str) -> str:
+    # pdfium remplace un tiret de fin de ligne par le caractère U+FFFE : vu sur un vrai bon de
+    # commande, « ARC-904 » coupé en fin de ligne était lu « ARC<U+FFFE>904 ». On remet le
+    # tiret, et on retire les tirets « conditionnels » invisibles (U+00AD).
+    return text.replace(chr(0xFFFE), "-").replace(chr(0xAD), "").strip()
 
 
 def has_text(document: ExtractedDocument, *, min_chars: int = 50) -> bool:

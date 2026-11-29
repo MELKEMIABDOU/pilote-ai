@@ -191,8 +191,10 @@ def _to_order(draft: OrderDraft, raw_text: str) -> tuple[PurchaseOrder, list[Ano
                     "VALUE_NOT_IN_DOCUMENT",
                     Severity.BLOCKING,
                     field,
-                    f"« {value} » est introuvable dans le document (valeur probablement "
-                    "inventée par le modèle) : à vérifier.",
+                    f"{_where(field)} : « {value} » n'apparaît pas dans le document "
+                    "(lecture à vérifier sur le document).",
+                    detail=f"{_FIELD_LABELS.get(field.rsplit('.', 1)[-1], field)} « {value} » "
+                    "n'apparaît pas dans le document (lecture à vérifier sur le document).",
                 )
             )
         return value
@@ -224,11 +226,16 @@ def _to_order(draft: OrderDraft, raw_text: str) -> tuple[PurchaseOrder, list[Ano
         prefix = f"lines[{number_on_document}]"
         # Les valeurs d'une ligne se cherchent SUR CETTE LIGNE : sinon un prix inventé qui
         # existe ailleurs dans le document (celui d'une autre ligne) passerait inaperçu.
-        # « Cette ligne » = la ou les lignes du document qui contiennent le source_text : le
-        # modèle ne recopie parfois qu'un morceau (« Fromage 200 g ») d'une ligne plus longue.
+        # « Cette ligne » = son passage dans le document (voir ``_line_context``).
         # Si la ligne elle-même est introuvable (déjà signalé), on cherche dans tout le document.
         line_found = _contains(document, line.source_text)
-        source = _line_context(raw_text, line.source_text) if line_found else document
+        following = [later.source_text for later in draft.lines[number_on_document:]]
+        previous = draft.lines[number_on_document - 2].source_text if number_on_document > 1 else ""
+        source = (
+            _line_context(raw_text, line.source_text, following, previous)
+            if line_found
+            else document
+        )
         if not line_found:
             anomalies.append(
                 _anomaly(
@@ -299,13 +306,63 @@ def _anomaly(
     )
 
 
-def _line_context(raw_text: str, source_text: str) -> str:
-    """Les lignes du document qui contiennent ``source_text`` (normalisées).
+def _line_context(raw_text: str, source_text: str, following: list[str], previous: str = "") -> str:
+    """Le passage du document qui correspond à une ligne de commande (normalisé).
 
-    Si le source_text s'étend sur plusieurs lignes du document, aucune ne le contient seule :
-    on garde alors le source_text lui-même."""
+    Deux morceaux, réunis :
+    - les lignes du document qui CONTIENNENT le source_text (le modèle ne recopie parfois
+      qu'un bout, « Fromage 200 g », d'une ligne plus longue) ;
+    - le texte AUTOUR du source_text : un peu avant (la référence, ex. « ARC-904 », est
+      souvent juste avant la désignation), et après jusqu'au début de la ligne de commande
+      suivante. Dans un PDF, une désignation sur plusieurs lignes a souvent ses chiffres sur
+      la ligne d'APRÈS (vu sur un vrai bon de commande). On ne déborde jamais sur la ligne
+      précédente ni sur la suivante.
+    """
     matching = [row for row in raw_text.splitlines() if _contains(row, source_text)]
-    return _normalize(" ".join(matching) if matching else source_text)
+    document = _normalize(raw_text)
+    start = document.find(_normalize(source_text))
+    if start < 0:
+        return _normalize(" ".join(matching) if matching else source_text)
+    begin = max(0, start - _MAX_LINE_HEAD)
+    if previous and (before := document.rfind(_normalize(previous), 0, start)) >= 0:
+        begin = max(begin, before + len(_normalize(previous)))
+    end = start + len(_normalize(source_text)) + _MAX_LINE_TAIL
+    for later in following:  # la ligne suivante marque la fin de celle-ci
+        position = document.find(_normalize(later), start + 1)
+        if position > start:
+            end = min(end, position)
+            break
+    return _normalize(" ".join(matching)) + " " + document[begin:end]
+
+
+_FIELD_LABELS = {
+    "customer_name": "client",
+    "customer_code": "code client",
+    "document_number": "n° de commande",
+    "order_date": "date de commande",
+    "requested_delivery_date": "date de livraison",
+    "total_ht": "total HT",
+    "total_ttc": "total TTC",
+    "product_code": "référence",
+    "description": "désignation",
+    "quantity": "quantité",
+    "unit_price": "prix unitaire",
+    "vat_rate": "TVA",
+    "line_total": "total de ligne",
+}
+
+
+def _where(field: str) -> str:
+    """« lines[2].quantity » → « Ligne 2, quantité » ; « total_ht » → « Total HT »."""
+    if match := re.fullmatch(r"lines\[(\d+)\]\.(\w+)", field):
+        return f"Ligne {match[1]}, {_FIELD_LABELS.get(match[2], match[2])}"
+    label = _FIELD_LABELS.get(field, field)
+    return label[:1].upper() + label[1:]
+
+
+# Jusqu'où chercher les chiffres après le texte d'une ligne (dernière ligne de la commande).
+_MAX_LINE_TAIL = 120
+_MAX_LINE_HEAD = 30  # avant le texte de la ligne : de quoi lire une référence
 
 
 _SPACES = re.compile(r"\s+")

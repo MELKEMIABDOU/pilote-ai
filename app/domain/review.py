@@ -37,10 +37,21 @@ class Stage(StrEnum):
     SENT = "envoyée"  # l'ERP a confirmé : définitif
 
 
+# Anomalies qui font REFUSER la commande : elle ne concerne pas ce que vend le magasin.
+REFUSAL_CODES = frozenset({"UNKNOWN_PRODUCT"})
+
+
+REFUSED_MESSAGE = (
+    "commande refusée : elle contient un produit que le magasin ne vend pas "
+    "(préparez la réponse au client)"
+)
+
+
 class Status(StrEnum):
     """Ce qu'on affiche à l'ADV."""
 
     TO_FIX = "à corriger"
+    REFUSED = "refusée"  # produit(s) que le magasin ne vend pas : pas de correction possible
     READY = "prête"
     VALIDATED = "validée"
     SENT = "envoyée"
@@ -141,7 +152,10 @@ class OrderReview(BaseModel):
             return Status.SENT
         if self.stage is Stage.VALIDATED:
             return Status.VALIDATED
-        return Status.READY if self.check(settings).is_ready else Status.TO_FIX
+        check = self.check(settings)
+        if any(anomaly.code in REFUSAL_CODES for anomaly in check.anomalies):
+            return Status.REFUSED
+        return Status.READY if check.is_ready else Status.TO_FIX
 
     # --- Actions de l'ADV -------------------------------------------------------------------
 
@@ -198,6 +212,8 @@ class OrderReview(BaseModel):
     ) -> OrderReview:
         if self.stage is not Stage.DRAFT:
             raise ReviewError(f"commande déjà {self.stage.value}")
+        if self.status(settings) is Status.REFUSED:
+            raise ReviewError(REFUSED_MESSAGE)
         blocking = [a for a in self.check(settings).anomalies if a.severity is Severity.BLOCKING]
         if blocking:
             raise ReviewError(

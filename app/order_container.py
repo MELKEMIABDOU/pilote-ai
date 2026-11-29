@@ -11,11 +11,12 @@ from types import TracebackType
 from app.adapters.extraction.docling import DoclingExtractor
 from app.adapters.extraction.order_document import OrderDocumentExtractor
 from app.adapters.llm.ollama import OllamaLLM
+from app.adapters.persistence.json_catalogue import JsonCatalogue
 from app.adapters.persistence.json_customers import JsonCustomerDirectory
 from app.application.extract_order import ExtractionOutcome, ExtractOrder, review_extracted_order
+from app.application.rule_settings import rule_settings_for
 from app.config import Settings, get_settings
-from app.domain.customers import find_customer
-from app.domain.rules import OrderCheck, RuleSettings
+from app.domain.rules import OrderCheck
 
 
 class OrderReader:
@@ -31,14 +32,12 @@ class OrderReader:
         )
         self._extract = ExtractOrder(self._llm)
         self._customers = JsonCustomerDirectory(settings.customers_path)
+        self._catalogue = JsonCatalogue(settings.catalogue_path)
 
     def __call__(self, path: Path) -> tuple[ExtractionOutcome, OrderCheck]:
         outcome = self.read(path)
         # Contrôles avec le tarif du client, comme dans la page ADV.
-        profiles = self._customers.all()
-        rules = RuleSettings(
-            customer=find_customer(profiles, outcome.order), customers_known=bool(profiles)
-        )
+        rules = rule_settings_for(outcome.order, self._customers, self._catalogue)
         return outcome, review_extracted_order(outcome, rules)
 
     def read(self, path: Path) -> ExtractionOutcome:

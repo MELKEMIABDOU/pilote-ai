@@ -18,10 +18,27 @@ DocumentSearch = Callable[[str, str], str]
 
 
 # Anomalies qui regardent l'entreprise, pas le client : l'agent ne doit pas les lui écrire.
-INTERNAL_CODES = frozenset({"UNKNOWN_CUSTOMER", "CUSTOMER_BLOCKED", "INSTRUCTIONS_TO_AI"})
+INTERNAL_CODES = frozenset(
+    {
+        "UNKNOWN_CUSTOMER",
+        "CUSTOMER_BLOCKED",
+        "INSTRUCTIONS_TO_AI",
+        # Problèmes de LECTURE (le copilote a mal lu) : l'ADV vérifie le document elle-même,
+        # on ne demande pas au client de confirmer ce qu'il a écrit (vu à l'essai réel).
+        "VALUE_NOT_IN_DOCUMENT",
+        "LINE_NOT_IN_DOCUMENT",
+        "UNREADABLE_VALUE",
+        "DOCUMENT_TRUNCATED",
+    }
+)
 # Ce qu'il faut DEMANDER au client à la place, quand le problème est interne.
 CLIENT_WORDING = {
     "UNKNOWN_CUSTOMER": "prix non vérifiables : faire confirmer le prix unitaire de chaque ligne",
+}
+# Ce qu'il faut DIRE au client, en mots simples (ajouté au point concerné).
+CLIENT_HINTS = {
+    "UNKNOWN_PRODUCT": "dire simplement au client que nous ne vendons pas ce produit et lui "
+    "demander s'il veut le retirer ou le remplacer par un produit de notre catalogue",
 }
 
 
@@ -44,7 +61,8 @@ def describe_order(check: OrderCheck) -> str:
     lines.append("Points à faire confirmer ou corriger par le client :")
     for group in to_ask:
         mark = "BLOQUANT" if group.severity is Severity.BLOCKING else "à vérifier"
-        lines.append(f"- [{mark}] {CLIENT_WORDING.get(group.code, group.label)}")
+        hint = f" → {CLIENT_HINTS[group.code]}" if group.code in CLIENT_HINTS else ""
+        lines.append(f"- [{mark}] {CLIENT_WORDING.get(group.code, group.label)}{hint}")
     if not to_ask:
         lines.append("- aucun")
     if internal:

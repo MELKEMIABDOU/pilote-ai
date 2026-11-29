@@ -9,6 +9,7 @@ from app.adapters.erp.fake import FakeERP
 from app.adapters.llm.ollama import OllamaLLM
 from app.adapters.mail.folder import FolderInbox
 from app.adapters.mail.imap import ImapInbox
+from app.adapters.persistence.json_catalogue import JsonCatalogue
 from app.adapters.persistence.json_customers import JsonCustomerDirectory
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
 from app.application.assistant import ReplyAssistant
@@ -68,6 +69,7 @@ def build_review_service(settings: Settings) -> ReviewService:
         repository=SqliteReviewRepository(settings.review_db_path),
         erp=FakeERP(settings.erp_db_path),
         customers=JsonCustomerDirectory(settings.customers_path),
+        catalogue=JsonCatalogue(settings.catalogue_path),
         auto_max_total_ht=settings.auto_max_total_ht,
         assistant=ReplyAssistant(llm),
         search=search,

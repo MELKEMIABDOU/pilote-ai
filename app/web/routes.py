@@ -227,8 +227,10 @@ def _context(service: ReviewService, review: OrderReview, error: str | None) -> 
         "review": review,
         "check": check,
         "status": status,
-        "can_prepare_reply": service.has_assistant and status is Status.TO_FIX,
-        "editable": review.stage is Stage.DRAFT,
+        "can_prepare_reply": service.has_assistant and status in {Status.TO_FIX, Status.REFUSED},
+        "refused": status is Status.REFUSED,
+        # Une commande refusée ne se corrige pas : on répond au client.
+        "editable": review.stage is Stage.DRAFT and status is not Status.REFUSED,
         "error": error,
         "header_fields": HEADER_FIELDS,
         "line_fields": LINE_FIELDS,

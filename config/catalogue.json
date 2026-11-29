@@ -1,0 +1,22 @@
+[
+  {"code": "P001", "name": "Coca-Cola 33 cl", "category": "Boissons", "vat_rate": "5.5"},
+  {"code": "P002", "name": "Eau 1,5 L", "category": "Boissons", "vat_rate": "5.5"},
+  {"code": "P003", "name": "Jus d'orange 1 L", "category": "Boissons", "vat_rate": "5.5"},
+  {"code": "P004", "name": "Café 250 g", "category": "Épicerie", "vat_rate": "5.5"},
+  {"code": "P005", "name": "Sucre 1 kg", "category": "Épicerie", "vat_rate": "5.5"},
+  {"code": "P006", "name": "Riz 1 kg", "category": "Épicerie", "vat_rate": "5.5"},
+  {"code": "P007", "name": "Pâtes 500 g", "category": "Épicerie", "vat_rate": "5.5"},
+  {"code": "P008", "name": "Huile 1 L", "category": "Épicerie", "vat_rate": "5.5"},
+  {"code": "P009", "name": "Lait 1 L", "category": "Produits frais", "vat_rate": "5.5"},
+  {"code": "P010", "name": "Beurre 250 g", "category": "Produits frais", "vat_rate": "5.5"},
+  {"code": "P011", "name": "Yaourt nature", "category": "Produits frais", "vat_rate": "5.5"},
+  {"code": "P012", "name": "Fromage 200 g", "category": "Produits frais", "vat_rate": "5.5"},
+  {"code": "P013", "name": "Chips 150 g", "category": "Snacks", "vat_rate": "5.5"},
+  {"code": "P014", "name": "Biscuits 300 g", "category": "Snacks", "vat_rate": "5.5"},
+  {"code": "P015", "name": "Chocolat 100 g", "category": "Confiserie", "vat_rate": "5.5"},
+  {"code": "P016", "name": "Savon 100 g", "category": "Hygiène", "vat_rate": "20"},
+  {"code": "P017", "name": "Shampooing 250 ml", "category": "Hygiène", "vat_rate": "20"},
+  {"code": "P018", "name": "Dentifrice 75 ml", "category": "Hygiène", "vat_rate": "20"},
+  {"code": "P019", "name": "Lessive 2 L", "category": "Entretien", "vat_rate": "20"},
+  {"code": "P020", "name": "Liquide vaisselle 750 ml", "category": "Entretien", "vat_rate": "20"}
+]

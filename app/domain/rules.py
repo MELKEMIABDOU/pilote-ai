@@ -15,6 +15,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict
 
+from app.domain.catalogue import Product
 from app.domain.customers import CustomerProfile
 from app.domain.models import Anomaly, PurchaseOrder, PurchaseOrderLine, Severity
 
@@ -35,6 +36,8 @@ class RuleSettings(BaseModel):
     customer: CustomerProfile | None = None
     # True = un fichier clients existe : un client introuvable mérite un avertissement.
     customers_known: bool = False
+    # Catalogue du fournisseur (référence → produit). None = pas de contrôle catalogue.
+    catalogue: dict[str, Product] | None = None
 
 
 class OrderCheck(BaseModel):
@@ -310,6 +313,8 @@ def check_customer_terms(order: PurchaseOrder, settings: RuleSettings) -> Iterat
     for line in order.lines:
         if not line.product_code:
             continue  # déjà signalé (référence manquante)
+        if settings.catalogue is not None and line.product_code not in settings.catalogue:
+            continue  # produit inconnu du catalogue : déjà signalé, plus grave
         agreed = profile.prices.get(line.product_code)
         if agreed is None:
             yield _line_anomaly(
@@ -334,6 +339,37 @@ def check_customer_terms(order: PurchaseOrder, settings: RuleSettings) -> Iterat
         )
 
 
+def check_catalogue(order: PurchaseOrder, settings: RuleSettings) -> Iterator[Anomaly]:
+    """Le produit existe-t-il chez le fournisseur ? Son taux de TVA est-il le bon ?"""
+    if settings.catalogue is None:
+        return
+    for line in order.lines:
+        if not line.product_code:
+            continue  # déjà signalé (référence manquante)
+        product = settings.catalogue.get(line.product_code)
+        if product is None:
+            yield _line_anomaly(
+                line,
+                "UNKNOWN_PRODUCT",
+                BLOCKING,
+                "product_code",
+                f"produit {line.product_code} pas vendu par le magasin (absent du catalogue).",
+            )
+        elif (
+            line.vat_rate is not None
+            and line.vat_rate in settings.allowed_vat_rates  # sinon déjà « taux inconnu »
+            and line.vat_rate != product.vat_rate
+        ):
+            yield _line_anomaly(
+                line,
+                "VAT_NOT_CATALOGUE",
+                BLOCKING,
+                "vat_rate",
+                f"TVA {format_rate(line.vat_rate)} ≠ taux du produit au catalogue "
+                f"{format_rate(product.vat_rate)}.",
+            )
+
+
 Rule = Callable[[PurchaseOrder, RuleSettings], Iterator[Anomaly]]
 
 # Ordre d'affichage : la commande d'abord, puis les lignes, puis les totaux.
@@ -345,5 +381,6 @@ RULES: tuple[Rule, ...] = (
     check_lines,
     check_duplicate_products,
     check_order_totals,
+    check_catalogue,
     check_customer_terms,
 )

@@ -314,3 +314,72 @@ def test_no_ttc_is_shown_when_the_vat_rate_was_invented() -> None:
     assert "VALUE_NOT_IN_DOCUMENT" in codes(check.anomalies)
     assert check.order.computed_total_ttc is not None  # le calcul existe…
     assert check.reliable_total_ttc is None  # …mais n'est pas montré
+
+
+# Texte réel (pdfium) d'un bon de commande généré par IA : désignation sur plusieurs lignes,
+# chiffres sur la ligne d'APRÈS.
+WRAPPED_PDF = """\
+Réf. Désignation Quantité
+Prix unitaire
+HT
+TVA % Total HT
+ARC-904
+Bloc de glace millénaire purifiée de
+fjord groenlandais (5 kg — qualité
+dégustation haute pureté, sans
+bulles d'air)
+2 245,00 € 5,5 % 490,00 €
+ARC-905
+Certificat d'authenticité glaciaire et
+datation isotopique (lot scellé)
+1 35,00 € 20 % 35,00 €
+Total HT 525,00 €"""
+
+
+def wrapped_line(
+    code: str, label: str, qty: str, price: str, vat: str, total: str
+) -> dict[str, Any]:
+    return {
+        "source_text": label,
+        "product_code": code,
+        "description": label,
+        "quantity": qty,
+        "unit_price": price,
+        "vat_rate": vat,
+        "line_total": total,
+    }
+
+
+GLACE = (
+    "Bloc de glace millénaire purifiée de\nfjord groenlandais (5 kg — qualité\n"
+    "dégustation haute pureté, sans\nbulles d'air)"
+)
+CERTIFICAT = "Certificat d'authenticité glaciaire et\ndatation isotopique (lot scellé)"
+
+
+def wrapped_answer(**changes: str) -> dict[str, Any]:
+    first = wrapped_line("ARC-904", GLACE, "2", "245,00 €", "5,5 %", "490,00 €") | changes
+    return answer(
+        customer_name=None,
+        document_number=None,
+        order_date=None,
+        requested_delivery_date=None,
+        total_ht="525,00 €",
+        lines=[first, wrapped_line("ARC-905", CERTIFICAT, "1", "35,00 €", "20 %", "35,00 €")],
+    )
+
+
+def test_figures_on_the_line_after_a_long_description_are_found() -> None:
+    outcome = extract(wrapped_answer(), WRAPPED_PDF)
+
+    assert outcome.anomalies == ()
+    assert outcome.order.lines[0].quantity == Decimal("2")
+
+
+def test_a_figure_taken_from_the_next_product_is_still_flagged() -> None:
+    # 35,00 € existe dans le document, mais c'est le prix de la ligne SUIVANTE.
+    outcome = extract(wrapped_answer(unit_price="35,00 €"), WRAPPED_PDF)
+
+    [anomaly] = outcome.anomalies
+    assert anomaly.field == "lines[1].unit_price"
+    assert anomaly.message.startswith("Ligne 1, prix unitaire : « 35,00 € »")
