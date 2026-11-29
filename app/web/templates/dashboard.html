@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Tableau de bord — Copilote ADV{% endblock %}
+{% block content %}
+<h2>📊 Tableau de bord</h2>
+
+<div class="grid">
+  <article><header>Commandes reçues</header>
+    <h2 style="margin:0">{{ stats.total }}</h2>
+    <p class="small">aujourd'hui : {{ stats.today }} · 7 derniers jours : {{ stats.last_7_days }}</p>
+  </article>
+  <article><header>Envoyées à l'ERP</header>
+    <h2 style="margin:0">{{ stats.sent }}</h2>
+    <p class="small">après validation par l'ADV</p>
+  </article>
+  <article><header>Temps gagné (estimation)</header>
+    <h2 style="margin:0">{{ (stats.estimated_minutes_saved / 60) | round(1) }} h</h2>
+    <p class="small">{{ stats.sent }} commandes × {{ minutes_per_order }} min de saisie
+      manuelle évitée (réglage COPILOTE_MANUAL_MINUTES_PER_ORDER)</p>
+  </article>
+  <article><header>Erreurs repérées</header>
+    <h2 style="margin:0">{{ stats.orders_with_issues }}</h2>
+    <p class="small">commandes avec un prix, un total, une TVA faux, un piège, ou corrigées par l'ADV</p>
+  </article>
+</div>
+
+<div class="grid">
+  <article>
+    <h3>Statuts</h3>
+    <table><tbody>
+    {% for status, count in stats.by_status.items() %}
+      <tr><td><span class="badge s-{{ status | replace(' ', '-') }}">{{ status }}</span></td>
+          <td>{{ count }}</td></tr>
+    {% endfor %}
+    </tbody></table>
+  </article>
+  <article>
+    <h3>Anomalies les plus fréquentes</h3>
+    {% if stats.top_anomalies %}
+    <table><tbody>
+    {% for code, count in stats.top_anomalies %}
+      <tr><td><code>{{ code }}</code></td><td>{{ count }} commande(s)</td></tr>
+    {% endfor %}
+    </tbody></table>
+    {% else %}<p>Aucune anomalie en cours.</p>{% endif %}
+  </article>
+</div>
+
+<div class="grid">
+  <article>
+    <h3>🤖 Tri automatique (observation)</h3>
+    {% if stats.observation.judged_simple %}
+    <p><strong>{{ "%.0f" | format(stats.observation.agreement * 100) }} %</strong> des commandes
+       jugées « simples » validées sans correction
+       ({{ stats.observation.confirmed }} / {{ stats.observation.judged_simple }}).</p>
+    {% else %}<p>Pas encore de donnée.</p>{% endif %}
+  </article>
+  <article>
+    <h3>Travail de l'ADV</h3>
+    <p>{{ stats.corrections }} correction(s) · {{ stats.replies_prepared }} réponse(s) au client
+       préparée(s) par l'assistant</p>
+  </article>
+</div>
+{% endblock %}

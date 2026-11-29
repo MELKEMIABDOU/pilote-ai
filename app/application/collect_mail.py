@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 from dataclasses import dataclass, field
 
 from app.application.review_order import ReviewService
@@ -16,6 +17,9 @@ from app.domain.errors import CopiloteError, LLMError
 from app.ports.inbox import Inbox, IncomingMail, MailDocument
 
 logger = logging.getLogger(__name__)
+
+# Un seul relevé à la fois (bouton de la page + relevé automatique).
+_ONE_AT_A_TIME = threading.Lock()
 
 
 @dataclass
@@ -34,8 +38,22 @@ def review_id_for(mail: IncomingMail, document: MailDocument) -> str:
 
 
 def collect_mail(inbox: Inbox, service: ReviewService, *, by: str = "boîte mail") -> CollectReport:
+    if not _ONE_AT_A_TIME.acquire(blocking=False):
+        return CollectReport(failed=["un relevé est déjà en cours : réessayer dans un instant"])
+    try:
+        return _collect(inbox, service, by)
+    finally:
+        _ONE_AT_A_TIME.release()
+
+
+def _collect(inbox: Inbox, service: ReviewService, by: str) -> CollectReport:
     report = CollectReport()
-    for mail in inbox.fetch():
+    try:
+        mails = inbox.fetch()
+    except CopiloteError as exc:  # boîte injoignable, mot de passe refusé…
+        report.failed.append(f"boîte mail : {exc}")
+        return report
+    for mail in mails:
         try:
             ids = [
                 service.receive(

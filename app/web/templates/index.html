@@ -9,8 +9,9 @@
   </form>
   <form method="post" action="/boite">
     <button type="submit" class="secondary">📥 Relever la boîte mail</button>
-    <p class="small">Lit les mails (.eml) déposés dans <code>{{ inbox_dir }}</code> : pièces jointes
-       ou texte du mail. Les mails traités partent dans <code>traités/</code>.</p>
+    <p class="small">Source : <code>{{ inbox_dir }}</code> — pièces jointes ou texte du mail.
+       {% if poll_minutes %}Relevé automatique toutes les {{ poll_minutes }} min.
+       {% else %}Relevé automatique désactivé (COPILOTE_MAIL_POLL_MINUTES).{% endif %}</p>
   </form>
 </article>
 

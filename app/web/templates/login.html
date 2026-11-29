@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Connexion — Copilote ADV{% endblock %}
+{% block content %}
+<article style="max-width: 28rem; margin: 2rem auto">
+  <h2>Connexion</h2>
+  {% if no_account %}
+  <p>Aucun compte pour l'instant. Créez le premier dans un terminal :</p>
+  <pre><code>uv run python -m app.cli ajouter-utilisateur sarah --nom "Sarah Martin"</code></pre>
+  {% else %}
+  <form method="post" action="/connexion">
+    <label>Identifiant <input name="identifiant" autocomplete="username" required autofocus></label>
+    <label>Mot de passe
+      <input name="mot_de_passe" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Se connecter</button>
+  </form>
+  {% endif %}
+</article>
+{% endblock %}

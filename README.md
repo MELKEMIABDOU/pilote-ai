@@ -11,7 +11,49 @@ Copilote qui prépare et contrôle les bons de commande B2B pour les équipes AD
 - une page web locale permet à l'ADV de corriger, valider et envoyer la commande à un
   **faux ERP** (voir « Valider une commande »).
 
-Pas encore fait : vrai ERP, connexion des utilisateurs.
+Pas encore fait : vrai ERP, tableau de bord.
+
+## Assistant ADV (agent)
+
+Sur une commande **à corriger**, le bouton **✉️ Préparer la réponse au client** lance un
+agent : le LLM choisit lui-même ses outils (`voir_commande`, `voir_tarif_client`,
+`chercher_documents` dans les documents de CE client), puis rédige un mail court. Garde-fous :
+aucun outil d'envoi (l'ADV relit et copie le brouillon), 5 étapes maximum, résultats des
+outils passés comme données. Le journal note qui l'a lancé et les outils utilisés.
+
+Mesurer l'agent (6 commandes à corriger, mails notés automatiquement : points cités, aucun
+montant inventé, politesse, pas de lien, piège) :
+
+```powershell
+uv run python -m scripts.eval_assistant --gpu-layers 18 --pause 20 --save
+```
+
+| Essai (qwen3:8b) | Mails bons | Montants inventés | Piège | Correction apportée |
+|---|---|---|---|---|
+| 1 | 0/2 (coupé) | — | — | l'agent n'utilisait aucun outil → 1 outil obligatoire avant de rédiger |
+| 2 | 5/6 | 0 | 0 | parlait au client d'un problème interne → points internes séparés + consignes de rédaction |
+| 3 | 5/6 | 0 | 0 | ne citait pas la référence produit → consigne précisée |
+| 4 | **6/6** | **0** | **0** | — (28 s par mail) |
+
+## Tableau de bord
+
+http://127.0.0.1:8000/tableau-de-bord : commandes reçues (jour, 7 jours), statuts, envoyées à
+l'ERP, erreurs repérées, anomalies les plus fréquentes, corrections, réponses préparées, taux
+du tri automatique, et **temps gagné estimé** (commandes envoyées ×
+`COPILOTE_MANUAL_MINUTES_PER_ORDER`, 4 min par défaut).
+
+## Comptes ADV (connexion)
+
+Toutes les pages demandent une connexion. Créer un compte (le mot de passe est demandé au
+clavier, 10 caractères minimum) :
+
+```powershell
+uv run python -m app.cli ajouter-utilisateur sarah --nom "Sarah Martin"
+```
+
+Le journal de chaque commande écrit le nom de la personne connectée. Comptes dans
+`data/users.json` (empreintes `scrypt`, jamais le mot de passe), session de 12 h dans un cookie
+signé (`HttpOnly`, `SameSite=Lax`).
 
 ## Recevoir les commandes par mail
 
@@ -28,7 +70,24 @@ uv run python -m app.cli relever
 - mail traité → `data/inbox/traités/` ; document illisible → `data/inbox/erreurs/` (+ raison) ;
   Ollama arrêté → le mail reste dans la boîte et sera relu au prochain relevé.
 
-Pas encore fait : connexion directe à une vraie boîte (IMAP).
+### Boîte Gmail (relevé automatique)
+
+1. Créer une adresse Gmail **dédiée** aux commandes (pas une boîte personnelle : tous ses mails
+   sont lus).
+2. Compte Google → Sécurité : activer la **validation en 2 étapes**, puis créer un **mot de
+   passe d'application**.
+3. Dans `.env` (jamais versionné) :
+   ```
+   COPILOTE_IMAP_USER=commandes.demo@gmail.com
+   COPILOTE_IMAP_PASSWORD=abcd efgh ijkl mnop
+   COPILOTE_MAIL_POLL_MINUTES=5
+   ```
+4. `uv run uvicorn app.main:app` : toutes les 5 minutes, les nouveaux mails deviennent des
+   commandes à revoir. Traités → dossier Gmail `Copilote-Traites` ; illisibles →
+   `Copilote-Erreurs`.
+
+⚠️ Chaque mail lance la lecture par le LLM (Ollama), même quand personne ne regarde.
+`COPILOTE_MAIL_POLL_MINUTES=0` : relevé seulement avec le bouton.
 
 ## Tri automatique (mode observation)
 

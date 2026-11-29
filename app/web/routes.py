@@ -8,6 +8,7 @@ GET ») : recharger la page ne renvoie pas le formulaire une 2ᵉ fois.
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import quote
@@ -17,13 +18,15 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.adapters.extraction.order_document import ORDER_FILE_SUFFIXES
+from app.adapters.persistence.json_users import JsonUserStore
 from app.application.collect_mail import collect_mail
 from app.application.review_order import ReviewService
 from app.domain.errors import CopiloteError
 from app.domain.grouping import group_anomalies
 from app.domain.models import Severity
-from app.domain.review import OrderReview, Stage
+from app.domain.review import OrderReview, Stage, Status
 from app.domain.rules import format_eur, format_rate
+from app.web.auth import COOKIE, Sessions, current_user
 
 router = APIRouter(tags=["revue ADV"])
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -51,8 +54,47 @@ def _service(request: Request) -> ReviewService:
 
 
 def _user(request: Request) -> str:
-    user: str = request.app.state.adv_user
-    return user
+    """Le nom de l'ADV connectée, écrit dans le journal (« validée par Sarah Martin »)."""
+    return current_user(request).display_name
+
+
+# --- Connexion ------------------------------------------------------------------------------
+
+
+@router.get("/connexion", response_class=HTMLResponse)
+def login_page(request: Request, erreur: str | None = None) -> Response:
+    users: JsonUserStore = request.app.state.users
+    return templates.TemplateResponse(
+        request, "login.html", {"error": erreur, "no_account": not users.has_users()}
+    )
+
+
+@router.post("/connexion")
+def login(
+    request: Request,
+    identifiant: Annotated[str, Form()],
+    mot_de_passe: Annotated[str, Form()],
+) -> Response:
+    users: JsonUserStore = request.app.state.users
+    sessions: Sessions = request.app.state.sessions
+    user = users.authenticate(identifiant, mot_de_passe)
+    if user is None:
+        # Même message dans les deux cas : on ne dit pas si l'identifiant existe.
+        return RedirectResponse(
+            f"/connexion?erreur={quote('identifiant ou mot de passe incorrect')}", 303
+        )
+    response = RedirectResponse("/", status_code=303)
+    response.set_cookie(
+        COOKIE, sessions.create(user.username), httponly=True, samesite="lax", max_age=12 * 3600
+    )
+    return response
+
+
+@router.post("/deconnexion")
+def logout() -> Response:
+    response = RedirectResponse("/connexion", status_code=303)
+    response.delete_cookie(COOKIE)
+    return response
 
 
 def _back(review_id: str, error: str | None = None) -> RedirectResponse:
@@ -72,6 +114,7 @@ def home(request: Request, erreur: str | None = None, info: str | None = None) -
             "error": erreur,
             "info": info,
             "inbox_dir": request.app.state.inbox_dir_label,
+            "poll_minutes": request.app.state.mail_poll_minutes,
             "accepted": ACCEPTED,
             "observation": _service(request).observation(),
         },
@@ -97,6 +140,18 @@ def upload(request: Request, document: Annotated[UploadFile, File()]) -> Respons
     except CopiloteError as exc:
         return RedirectResponse(f"/?erreur={quote(f'{name} : {exc}')}", 303)
     return _back(review.id)
+
+
+@router.get("/tableau-de-bord", response_class=HTMLResponse)
+def dashboard(request: Request) -> Response:
+    stats = _service(request).dashboard(
+        today=date.today(), manual_minutes_per_order=request.app.state.manual_minutes_per_order
+    )
+    return templates.TemplateResponse(
+        request,
+        "dashboard.html",
+        {"stats": stats, "minutes_per_order": request.app.state.manual_minutes_per_order},
+    )
 
 
 @router.post("/boite")
@@ -155,12 +210,24 @@ def validate(request: Request, review_id: str, version: Annotated[int, Form()]) 
     return _back(review_id)
 
 
+@router.post("/commandes/{review_id}/reponse")
+def prepare_reply(request: Request, review_id: str, version: Annotated[int, Form()]) -> Response:
+    """L'assistant (agent) prépare le mail au client ; rien n'est envoyé."""
+    try:
+        _service(request).prepare_reply(review_id, by=_user(request), version=version)
+    except CopiloteError as exc:  # dont LLMError : Ollama arrêté
+        return _back(review_id, str(exc))
+    return _back(review_id)
+
+
 def _context(service: ReviewService, review: OrderReview, error: str | None) -> dict[str, object]:
     check = service.check(review)
+    status = service.status(review)
     return {
         "review": review,
         "check": check,
-        "status": service.status(review),
+        "status": status,
+        "can_prepare_reply": service.has_assistant and status is Status.TO_FIX,
         "editable": review.stage is Stage.DRAFT,
         "error": error,
         "header_fields": HEADER_FIELDS,

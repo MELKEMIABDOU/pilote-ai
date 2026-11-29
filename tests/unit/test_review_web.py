@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.erp.fake import FakeERP
+from app.adapters.persistence.json_users import JsonUserStore
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
 from app.application.review_order import ReviewService
 from app.config import Settings
@@ -45,7 +46,11 @@ def client(tmp_path: Path) -> Iterator[TestClient]:
         inbox_dir=tmp_path / "inbox",
         adv_user="nouha",
     )
+    JsonUserStore(settings.users_path).add("nouha", "nouha", "mot-de-passe-solide")
     with TestClient(create_app(settings, review_service=service)) as test_client:
+        test_client.post(
+            "/connexion", data={"identifiant": "nouha", "mot_de_passe": "mot-de-passe-solide"}
+        )
         yield test_client
 
 

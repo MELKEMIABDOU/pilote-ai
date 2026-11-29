@@ -97,6 +97,29 @@
 </form>
 {% endif %}
 
+{# --- Assistant (agent) : brouillon de mail au client -------------------------------- #}
+{% if can_prepare_reply or review.reply %}
+<article>
+  <h3>✉️ Réponse au client</h3>
+  {% if review.reply %}
+  <label>Objet <input value="{{ review.reply.subject }}"></label>
+  <label>Message <textarea rows="10">{{ review.reply.body }}</textarea></label>
+  <p class="small">Brouillon préparé par l'assistant (outils utilisés :
+    {{ review.reply.tools_used | join(", ") or "aucun" }}). Rien n'a été envoyé : relisez,
+    modifiez, puis copiez-le dans votre messagerie.</p>
+  {% endif %}
+  {% if can_prepare_reply %}
+  <form method="post" action="/commandes/{{ review.id }}/reponse">
+    <input type="hidden" name="version" value="{{ review.version }}">
+    <button type="submit" class="secondary">
+      {{ "Préparer à nouveau" if review.reply else "Préparer la réponse au client" }}</button>
+    <p class="small">L'assistant consulte la commande, le tarif du client et ses documents,
+      puis rédige le mail (environ 1 minute).</p>
+  </form>
+  {% endif %}
+</article>
+{% endif %}
+
 {# --- Journal --------------------------------------------------------------------------- #}
 <details>
   <summary>Journal ({{ review.events | length }})</summary>

@@ -57,6 +57,16 @@ class ReviewEvent(BaseModel):
     detail: str
 
 
+class CustomerReply(BaseModel):
+    """Brouillon de mail au client, préparé par l'assistant (agent). JAMAIS envoyé seul."""
+
+    model_config = _CONFIG
+
+    subject: str
+    body: str
+    tools_used: tuple[str, ...] = ()  # ex. ("voir_commande", "voir_tarif_client")
+
+
 # Champs que l'ADV peut corriger, et comment convertir le texte qu'elle tape.
 _TEXT_FIELDS = {"customer_name", "customer_code", "document_number"}
 _DATE_FIELDS = {"order_date", "requested_delivery_date"}
@@ -80,6 +90,7 @@ class OrderReview(BaseModel):
     # Verdict du tri automatique À LA RÉCEPTION (mode observation) ; None = commande reçue
     # avant cette fonctionnalité.
     triage: Triage | None = None
+    reply: CustomerReply | None = None  # dernier brouillon de mail préparé par l'assistant
     events: tuple[ReviewEvent, ...] = ()
     version: int = 1
 
@@ -151,6 +162,20 @@ class OrderReview(BaseModel):
             extraction_anomalies=tuple(a for a in self.extraction_anomalies if a.field != field),
             event=ReviewEvent(
                 at=at, by=by, action="correction", detail=f"{field} : « {old} » → « {new} »"
+            ),
+        )
+
+    def with_reply(self, reply: CustomerReply, *, by: str, at: datetime) -> OrderReview:
+        """Enregistre le brouillon de l'assistant (le journal dit quels outils il a utilisés)."""
+        self._require_draft("préparer une réponse")
+        tools = ", ".join(reply.tools_used) or "aucun"
+        return self._next(
+            reply=reply,
+            event=ReviewEvent(
+                at=at,
+                by=by,
+                action="réponse préparée",
+                detail=f"par l'assistant (outils : {tools})",
             ),
         )
 

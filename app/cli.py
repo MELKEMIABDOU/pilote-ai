@@ -4,7 +4,7 @@ uv run python -m app.cli index documents/rapport.pdf --client client-a
 uv run python -m app.cli index documents/*.pdf --client client-a --reindex
 uv run python -m app.cli search "Quel est le prix du riz ?" --client client-a
 uv run python -m app.cli controler documents/commande.pdf
-uv run python -m app.cli relever    # lit les mails déposés dans data/inbox/
+uv run python -m app.cli relever    # lit les mails (boîte Gmail si configurée, sinon data/inbox/)
 """
 
 from __future__ import annotations
@@ -116,16 +116,28 @@ def _control(args: argparse.Namespace, settings: Settings) -> int:
 
 def _collect(settings: Settings) -> int:
     # Imports ici : seule cette commande a besoin de la boîte mail et du service de revue.
-    from app.adapters.mail.folder import FolderInbox
     from app.application.collect_mail import collect_mail
-    from app.review_container import build_review_service
+    from app.review_container import build_inbox, build_review_service
 
-    inbox = FolderInbox(settings.inbox_dir, settings.upload_dir / "mail")
-    report = collect_mail(inbox, build_review_service(settings))
+    report = collect_mail(build_inbox(settings), build_review_service(settings))
     print(report.summary + " — à revoir sur http://127.0.0.1:8000/")
     for failure in report.failed:
         print(f"ERREUR  {failure}", file=sys.stderr)
     return 1 if report.failed else 0
+
+
+def _add_user(args: argparse.Namespace, settings: Settings) -> int:
+    from getpass import getpass
+
+    from app.adapters.persistence.json_users import JsonUserStore
+
+    password = getpass("Mot de passe (10 caractères min.) : ")
+    if password != getpass("Le même, encore une fois : "):
+        print("ERREUR : les deux mots de passe sont différents.", file=sys.stderr)
+        return 1
+    user = JsonUserStore(settings.users_path).add(args.identifiant, args.nom, password)
+    print(f"Compte créé : {user.username} ({user.display_name})")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -133,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     commands.add_parser("relever", help="lire les mails déposés dans la boîte (data/inbox)")
+
+    add_user = commands.add_parser("ajouter-utilisateur", help="créer un compte ADV")
+    add_user.add_argument("identifiant", help="identifiant de connexion, ex. sarah")
+    add_user.add_argument("--nom", required=True, help="nom affiché, ex. « Sarah Martin »")
 
     control = commands.add_parser("controler", help="lire et contrôler des bons de commande")
     control.add_argument("files", nargs="+", type=Path)
@@ -155,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
             return _control(args, settings)
         if args.command == "relever":
             return _collect(settings)
+        if args.command == "ajouter-utilisateur":
+            return _add_user(args, settings)
         with build_rag_services(settings) as services:
             return _index(services, args) if args.command == "index" else _search(services, args)
     except (CopiloteError, ValueError) as exc:

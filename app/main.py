@@ -5,17 +5,42 @@ Page de revue : http://127.0.0.1:8000/
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
+import anyio
 from fastapi import FastAPI
 
-from app.adapters.mail.folder import FolderInbox
+from app.adapters.persistence.json_users import JsonUserStore
 from app.api.routes import health
+from app.application.collect_mail import collect_mail
 from app.application.review_order import ReviewService
 from app.config import Settings, get_settings
 from app.logging_config import configure_logging
+from app.ports.inbox import Inbox
+from app.review_container import build_inbox
 from app.web import routes as web
+from app.web.auth import Sessions, install_auth, load_secret
+
+logger = logging.getLogger(__name__)
+
+
+async def poll_mail(inbox: Inbox, service: ReviewService, *, minutes: int) -> None:
+    """Relevé automatique : toutes les ``minutes``, les nouveaux mails deviennent des commandes.
+
+    Le relevé tourne dans un thread (il appelle le LLM, qui prend du temps) : la page reste
+    utilisable pendant ce temps. Une erreur n'arrête jamais la boucle.
+    """
+    while True:
+        try:
+            report = await anyio.to_thread.run_sync(collect_mail, inbox, service)
+            if report.orders or report.failed:
+                logger.info("mail collected", extra={"summary": report.summary})
+        except Exception:  # la boucle doit survivre à tout : on journalise et on continue
+            logger.exception("mail collection failed")
+        await asyncio.sleep(minutes * 60)
 
 
 def create_app(
@@ -24,6 +49,7 @@ def create_app(
     """``review_service`` : injectable pour les tests (faux LLM, bases temporaires)."""
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    inbox = build_inbox(settings)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -36,13 +62,32 @@ def create_app(
         # avec la même clé d'idempotence, donc sans doublon dans l'ERP.
         service.resume_pending()
         application.state.reviews = service
+
+        polling = None
+        if settings.mail_poll_minutes:
+            polling = asyncio.create_task(
+                poll_mail(inbox, service, minutes=settings.mail_poll_minutes)
+            )
         yield
+        if polling is not None:
+            polling.cancel()
+            with suppress(asyncio.CancelledError):
+                await polling
 
     application = FastAPI(title=settings.app_name, lifespan=lifespan)
     application.state.adv_user = settings.adv_user
     application.state.upload_dir = settings.upload_dir
-    application.state.inbox_dir_label = str(settings.inbox_dir)
-    application.state.inbox = FolderInbox(settings.inbox_dir, settings.upload_dir / "mail")
+    application.state.inbox = inbox
+    application.state.inbox_dir_label = (
+        f"la boîte {settings.imap_user}" if settings.imap_user else str(settings.inbox_dir)
+    )
+    application.state.mail_poll_minutes = settings.mail_poll_minutes
+    application.state.manual_minutes_per_order = settings.manual_minutes_per_order
+    install_auth(
+        application,
+        JsonUserStore(settings.users_path),
+        Sessions(load_secret(settings.session_secret_path)),
+    )
     application.include_router(health.router)
     application.include_router(web.router)
     return application

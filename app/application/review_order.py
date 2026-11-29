@@ -13,11 +13,14 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+from app.application.assistant import ReplyAssistant
+from app.application.dashboard import Dashboard, build_dashboard
 from app.application.extract_order import ExtractionOutcome
+from app.application.reply_tools import DocumentSearch, build_tools
 from app.domain.customers import find_customer
 from app.domain.errors import ConflictError, ReviewError
 from app.domain.models import PurchaseOrder
@@ -50,6 +53,8 @@ class ReviewService:
         erp: ERP,
         customers: CustomerDirectory | None = None,
         auto_max_total_ht: Decimal = DEFAULT_MAX_TOTAL_HT,
+        assistant: ReplyAssistant | None = None,
+        search: DocumentSearch | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._read = read
@@ -57,6 +62,8 @@ class ReviewService:
         self._erp = erp
         self._customers = customers
         self._auto_max_total_ht = auto_max_total_ht
+        self._assistant = assistant
+        self._search = search
         self._clock = clock
 
     def receive(
@@ -111,6 +118,10 @@ class ReviewService:
     def status(self, review: OrderReview) -> Status:
         return review.status(self.settings_for(review.order))
 
+    def dashboard(self, *, today: date, manual_minutes_per_order: int) -> Dashboard:
+        rows = [(r, self.status(r), self.check(r)) for r in self._repository.all()]
+        return build_dashboard(rows, today=today, manual_minutes_per_order=manual_minutes_per_order)
+
     def observation(self) -> ObservationStats:
         """Le tri automatique avait-il raison ? (commandes déjà validées par l'ADV)"""
         return observation_stats(self._repository.all())
@@ -125,6 +136,24 @@ class ReviewService:
             updated = updated.correct(field, text, by=by, at=self._clock())
         if updated is not review:
             self._repository.save(updated, expected_version=review.version)
+        return updated
+
+    @property
+    def has_assistant(self) -> bool:
+        return self._assistant is not None
+
+    def prepare_reply(self, review_id: str, *, by: str, version: int) -> OrderReview:
+        """L'assistant (agent) prépare le mail au client. Rien n'est envoyé."""
+        if self._assistant is None:
+            raise ReviewError("assistant non configuré")
+        review = self._load(review_id, version)
+        if self.status(review) is not Status.TO_FIX:
+            raise ReviewError("l'assistant sert aux commandes à corriger")
+        settings = self.settings_for(review.order)
+        tools = build_tools(review.check(settings), settings.customer, self._search)
+        reply = self._assistant(tools)  # plusieurs appels au LLM : peut prendre une minute
+        updated = review.with_reply(reply, by=by, at=self._clock())
+        self._repository.save(updated, expected_version=review.version)
         return updated
 
     def acknowledge(self, review_id: str, index: int, *, by: str, version: int) -> OrderReview:

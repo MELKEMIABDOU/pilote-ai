@@ -22,8 +22,17 @@
 <body>
   <header class="container">
     <nav>
-      <ul><li><a href="/"><strong>Copilote ADV</strong></a></li></ul>
-      <ul><li class="small">Lecture par IA locale — l'ADV valide avant tout envoi</li></ul>
+      <ul><li><a href="/"><strong>Copilote ADV</strong></a></li>
+          {% if request.state.user %}<li><a href="/tableau-de-bord">📊 Tableau de bord</a></li>{% endif %}</ul>
+      <ul>
+        <li class="small">Lecture par IA locale — l'ADV valide avant tout envoi</li>
+        {% if request.state.user %}
+        <li class="small">👤 {{ request.state.user.display_name }}</li>
+        <li><form method="post" action="/deconnexion" style="margin:0">
+          <button type="submit" class="outline secondary" style="padding:.2rem .7rem;font-size:.85rem">
+            Se déconnecter</button></form></li>
+        {% endif %}
+      </ul>
     </nav>
   </header>
   <main class="container">

@@ -5,6 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
@@ -33,11 +34,21 @@ class Settings(BaseSettings):
     erp_db_path: Path = Path("data/fake_erp.db")  # faux ERP, en attendant le vrai
     upload_dir: Path = Path("data/uploads")
     inbox_dir: Path = Path("data/inbox")  # boîte de réception : y déposer les mails (.eml)
-    adv_user: str = "adv"  # nom inscrit dans le journal (pas encore de connexion)
+    # Vraie boîte mail (IMAP). Si imap_user est vide, on utilise le dossier inbox_dir.
+    imap_host: str = "imap.gmail.com"
+    imap_user: str | None = None
+    imap_password: SecretStr | None = None  # Gmail : « mot de passe d'application »
+    # Relevé automatique toutes les N minutes (0 = désactivé : bouton seulement).
+    mail_poll_minutes: int = Field(default=0, ge=0)
+    adv_user: str = "adv"  # nom dans le journal pour les actions sans connexion (CLI)
+    users_path: Path = Path("data/users.json")  # comptes ADV (empreintes, jamais en clair)
+    session_secret_path: Path = Path("data/session_secret")  # clé de signature des sessions
     # Profils clients (tarif, minimum, blocage). Fichier absent = pas de contrôle de tarif.
     customers_path: Path = Path("config/clients.json")
     # Tri automatique (mode observation) : plafond HT d'une commande « simple ».
     auto_max_total_ht: Decimal = Decimal("1000")
+    # Tableau de bord : minutes de saisie MANUELLE d'une commande (pour estimer le temps gagné).
+    manual_minutes_per_order: int = Field(default=4, ge=0)
 
     # Serveur MCP : le SEUL client dont l'agent peut lire les documents (obligatoire pour le
     # lancer). Fixé par la configuration, jamais choisi par l'agent.
