@@ -1,0 +1,19 @@
+{# Petits éléments réutilisés par les pages. #}
+{% macro status_badge(value) -%}
+  {%- set colors = {
+    "à corriger": "bg-red-lt",
+    "refusée": "bg-dark text-white",
+    "prête": "bg-green-lt",
+    "validée": "bg-yellow-lt",
+    "envoyée": "bg-blue-lt",
+  } -%}
+  <span class="badge {{ colors.get(value, 'bg-secondary-lt') }}">{{ value }}</span>
+{%- endmacro %}
+
+{% macro severity_icon(severity, blocking) -%}
+  {%- if severity == blocking -%}
+    <span class="badge bg-red text-white me-2" title="bloquant">❌</span>
+  {%- else -%}
+    <span class="badge bg-yellow text-white me-2" title="à vérifier">⚠️</span>
+  {%- endif -%}
+{%- endmacro %}

@@ -1,60 +1,86 @@
 {% extends "base.html" %}
+{% from "_macros.html" import status_badge %}
+{% block nav_orders %}active{% endblock %}
 {% block content %}
-<article>
-  <h2>Recevoir un bon de commande</h2>
-  <form method="post" action="/commandes" enctype="multipart/form-data">
-    <input type="file" name="document" required accept="{{ accepted | sort | join(',') }}">
-    <button type="submit">Lire la commande</button>
-    <p class="small">PDF, Excel, Word, HTML ou email (.eml). La lecture prend environ 30 à 60 s.</p>
-  </form>
-  <form method="post" action="/boite">
-    <button type="submit" class="secondary">📥 Relever la boîte mail</button>
-    <p class="small">Source : <code>{{ inbox_dir }}</code> — pièces jointes ou texte du mail.
-       {% if poll_minutes %}Relevé automatique toutes les {{ poll_minutes }} min.
-       {% else %}Relevé automatique désactivé (COPILOTE_MAIL_POLL_MINUTES).{% endif %}</p>
-  </form>
-</article>
-
-<article>
-  <h3>🤖 Tri automatique — mode observation</h3>
-  <p class="small">Le copilote note à la réception les commandes qu'il aurait pu valider seul
-     (aucune anomalie, client connu, sous le plafond). Il n'envoie rien : l'ADV valide tout.</p>
-  {% if observation.judged_simple %}
-  <p><strong>{{ observation.confirmed }} / {{ observation.judged_simple }}</strong> commandes jugées
-     « simples » validées sans aucune correction
-     (<strong>{{ "%.0f" | format(observation.agreement * 100) }} %</strong>).
-     {% if observation.corrected %}⚠️ {{ observation.corrected }} ont dû être corrigées :
-     le copilote se serait trompé.{% endif %}</p>
-  {% else %}
-  <p>Pas encore de commande « simple » validée : rien à mesurer pour l'instant.</p>
-  {% endif %}
-</article>
-
-<h2>Commandes</h2>
-{% if not rows %}
-  <p>Aucune commande pour l'instant.</p>
-{% else %}
-<div class="overflow-auto">
-<table>
-  <thead>
-    <tr><th>Reçue le</th><th>Document</th><th>Client</th><th>N° de commande</th>
-        <th>Total HT calculé</th><th>Statut</th></tr>
-  </thead>
-  <tbody>
-  {% for review, status in rows %}
-    <tr>
-      <td>{{ review.events[0].at.strftime("%d/%m/%Y %H:%M") }}</td>
-      <td><a href="/commandes/{{ review.id }}">{{ review.source }}</a></td>
-      <td>{{ review.order.customer_name or "—" }}</td>
-      <td>{{ review.order.document_number or "—" }}</td>
-      <td>{{ review.order.computed_total_ht | eur }}</td>
-      <td><span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span>
-        {% if review.erp_reference %}<span class="small">{{ review.erp_reference }}</span>{% endif %}
-        {% if review.triage and review.triage.simple %}<span class="badge" title="aurait pu passer seule">🤖</span>{% endif %}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+<div class="page-header mb-3">
+  <h2 class="page-title">Commandes</h2>
+  <div class="text-secondary">Recevez, contrôlez et validez les bons de commande.</div>
 </div>
-{% endif %}
+
+<div class="row row-cards mb-3">
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header"><h3 class="card-title">
+        <i class="ti ti-upload me-2"></i>Recevoir un bon de commande</h3></div>
+      <div class="card-body">
+        <form method="post" action="/commandes" enctype="multipart/form-data">
+          <div class="input-group">
+            <input type="file" name="document" class="form-control" required
+                   accept="{{ accepted | sort | join(',') }}">
+            <button type="submit" class="btn btn-primary">Lire la commande</button>
+          </div>
+          <div class="form-hint mt-2">PDF, Excel, Word, HTML ou email (.eml). Lecture : 30 s à 1 min.</div>
+        </form>
+        <hr class="my-3">
+        <form method="post" action="/boite" class="d-flex align-items-center gap-3">
+          <button type="submit" class="btn btn-outline-primary">
+            <i class="ti ti-mail me-1"></i> Relever la boîte mail</button>
+          <div class="form-hint">Source : <code>{{ inbox_dir }}</code>.
+            {% if poll_minutes %}Relevé automatique toutes les {{ poll_minutes }} min.
+            {% else %}Relevé automatique désactivé.{% endif %}</div>
+        </form>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header"><h3 class="card-title">
+        <i class="ti ti-robot me-2"></i>Tri automatique (observation)</h3></div>
+      <div class="card-body">
+        {% if observation.judged_simple %}
+        <div class="h1 mb-1">{{ "%.0f" | format(observation.agreement * 100) }} %</div>
+        <div>{{ observation.confirmed }} / {{ observation.judged_simple }} commandes jugées
+          « simples » validées sans aucune correction.</div>
+        {% if observation.corrected %}<div class="text-warning mt-1">
+          {{ observation.corrected }} ont dû être corrigées : le copilote se serait trompé.</div>{% endif %}
+        {% else %}
+        <div class="text-secondary">Pas encore de commande « simple » validée : rien à mesurer
+          pour l'instant.</div>
+        {% endif %}
+        <div class="form-hint mt-2">Le copilote note les commandes qu'il aurait pu valider seul.
+          Il n'envoie rien : l'ADV valide tout.</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><h3 class="card-title">Toutes les commandes</h3></div>
+  {% if not rows %}
+  <div class="card-body text-secondary">Aucune commande pour l'instant.</div>
+  {% else %}
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table table-hover">
+      <thead>
+        <tr><th>Reçue le</th><th>Document</th><th>Client</th><th>N° de commande</th>
+            <th class="text-end">Total HT calculé</th><th>Statut</th></tr>
+      </thead>
+      <tbody>
+      {% for review, status in rows %}
+        <tr>
+          <td class="text-secondary">{{ review.events[0].at.strftime("%d/%m/%Y %H:%M") }}</td>
+          <td><a href="/commandes/{{ review.id }}">{{ review.source }}</a></td>
+          <td>{{ review.order.customer_name or "—" }}</td>
+          <td>{{ review.order.document_number or "—" }}</td>
+          <td class="text-end">{{ review.order.computed_total_ht | eur }}</td>
+          <td>{{ status_badge(status.value) }}
+            {% if review.erp_reference %}<span class="text-secondary small ms-1">{{ review.erp_reference }}</span>{% endif %}
+            {% if review.triage and review.triage.simple %}<span class="badge bg-azure-lt ms-1" title="aurait pu passer seule">🤖</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
 {% endblock %}

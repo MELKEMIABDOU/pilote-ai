@@ -1,18 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Connexion — Copilote ADV{% endblock %}
 {% block content %}
-<article style="max-width: 28rem; margin: 2rem auto">
-  <h2>Connexion</h2>
-  {% if no_account %}
-  <p>Aucun compte pour l'instant. Créez le premier dans un terminal :</p>
-  <pre><code>uv run python -m app.cli ajouter-utilisateur sarah --nom "Sarah Martin"</code></pre>
-  {% else %}
-  <form method="post" action="/connexion">
-    <label>Identifiant <input name="identifiant" autocomplete="username" required autofocus></label>
-    <label>Mot de passe
-      <input name="mot_de_passe" type="password" autocomplete="current-password" required></label>
-    <button type="submit">Se connecter</button>
-  </form>
-  {% endif %}
-</article>
+<div class="container-tight py-5">
+  <div class="text-center mb-4">
+    <h1><i class="ti ti-file-invoice"></i> Copilote ADV</h1>
+    <div class="text-secondary">Lecture et contrôle des bons de commande</div>
+  </div>
+  <div class="card card-md">
+    <div class="card-body">
+      <h2 class="h2 text-center mb-4">Connexion</h2>
+      {% if no_account %}
+      <p>Aucun compte pour l'instant. Créez le premier dans un terminal :</p>
+      <pre><code>uv run python -m app.cli ajouter-utilisateur sarah --nom "Sarah Martin"</code></pre>
+      {% else %}
+      <form method="post" action="/connexion">
+        <div class="mb-3">
+          <label class="form-label">Identifiant</label>
+          <input name="identifiant" class="form-control" autocomplete="username" required autofocus>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Mot de passe</label>
+          <input name="mot_de_passe" type="password" class="form-control"
+                 autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="btn btn-primary w-100">Se connecter</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</div>
 {% endblock %}

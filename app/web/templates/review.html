@@ -1,138 +1,180 @@
 {% extends "base.html" %}
+{% from "_macros.html" import status_badge, severity_icon %}
 {% block title %}{{ review.source }} — Copilote ADV{% endblock %}
+{% block nav_orders %}active{% endblock %}
 {% block content %}
-<hgroup>
-  <h2>{{ review.source }}
-    <span class="badge s-{{ status.value | replace(' ', '-') }}">{{ status.value }}</span></h2>
-  <p>{% if review.erp_reference %}Envoyée à l'ERP : <strong>{{ review.erp_reference }}</strong>
-     {% elif refused %}⛔ <strong>Commande refusée</strong> : elle contient un produit que le
-       magasin ne vend pas. Pas de correction ni de validation : préparez la réponse au client.
-     {% elif editable %}Corrigez si besoin, puis validez.{% endif %}</p>
+<div class="page-header mb-3">
+  <div class="page-pretitle"><a href="/">← Toutes les commandes</a></div>
+  <h2 class="page-title">{{ review.source }}<span class="ms-2">{{ status_badge(status.value) }}</span></h2>
+  <div class="text-secondary mt-1">
+    {% if review.erp_reference %}Envoyée à l'ERP : <strong>{{ review.erp_reference }}</strong>
+    {% elif refused %}⛔ <strong>Commande refusée</strong> : elle contient un produit que le
+      magasin ne vend pas. Pas de correction ni de validation : préparez la réponse au client.
+    {% elif editable %}Corrigez si besoin, puis validez.{% endif %}
+  </div>
   {% if review.triage %}
-  <p class="small">🤖 Tri automatique (observation) :
+  <div class="small text-secondary mt-1">🤖 Tri automatique (observation) :
     {% if review.triage.simple %}<strong>aurait pu passer seule</strong>
-    {% else %}à traiter par l'ADV ({{ review.triage.reasons | join(", ") }}){% endif %}</p>
+    {% else %}à traiter par l'ADV ({{ review.triage.reasons | join(", ") }}){% endif %}</div>
   {% endif %}
-</hgroup>
+</div>
 
 {# --- Anomalies ----------------------------------------------------------------------- #}
 {% if check.anomalies %}
-<article>
-  <h3>Anomalies</h3>
-  <ul>
+<div class="card mb-3">
+  <div class="card-header"><h3 class="card-title">
+    <i class="ti ti-alert-triangle me-2"></i>Anomalies</h3></div>
+  <div class="list-group list-group-flush">
   {% for anomaly in review.extraction_anomalies %}
-    <li>{{ "❌" if anomaly.severity == blocking else "⚠️" }} {{ anomaly.message }}
+    <div class="list-group-item d-flex align-items-center">
+      {{ severity_icon(anomaly.severity, blocking) }}
+      <div class="flex-fill">{{ anomaly.message }}</div>
       {% if editable %}
-      <form method="post" action="/commandes/{{ review.id }}/verifier" style="display:inline">
+      <form method="post" action="/commandes/{{ review.id }}/verifier" class="ms-2">
         <input type="hidden" name="index" value="{{ loop.index0 }}">
         <input type="hidden" name="version" value="{{ review.version }}">
-        <button type="submit" class="outline secondary" style="padding:.1rem .6rem;font-size:.85rem">
-          J'ai vérifié</button>
+        <button type="submit" class="btn btn-sm btn-outline-secondary">J'ai vérifié</button>
       </form>
       {% endif %}
-    </li>
+    </div>
   {% endfor %}
   {% for group in rule_anomalies %}
-    <li>{{ "❌" if group.severity == blocking else "⚠️" }} {{ group.label }}</li>
+    <div class="list-group-item d-flex align-items-center">
+      {{ severity_icon(group.severity, blocking) }}<div>{{ group.label }}</div>
+    </div>
   {% endfor %}
-  </ul>
+  </div>
   {% if editable and rule_anomalies %}
-  <p class="small">Les anomalies sans bouton disparaissent quand la valeur est corrigée.</p>
+  <div class="card-footer small text-secondary">Les anomalies sans bouton disparaissent quand la
+    valeur est corrigée.</div>
   {% endif %}
-</article>
+</div>
 {% endif %}
 
 {# --- Commande (formulaire de correction) ---------------------------------------------- #}
 <form method="post" action="/commandes/{{ review.id }}/corriger">
   <input type="hidden" name="version" value="{{ review.version }}">
   <fieldset {% if not editable %}disabled{% endif %}>
-    <div class="grid">
-    {% for name, label in header_fields[:5] %}
-      <label>{{ label }}
-        <input name="f:{{ name }}" value="{{ review.order[name] | plain }}">
-      </label>
-    {% endfor %}
-    </div>
-
-    <div class="overflow-auto">
-    <table>
-      <thead><tr><th>#</th><th>Réf.</th><th>Désignation</th><th>Qté</th><th>PU HT</th>
-                 <th>TVA %</th><th>Total HT écrit</th><th>Total HT calculé</th></tr></thead>
-      <tbody>
-      {% for line in review.order.lines %}
-        <tr>
-          <td class="{{ 'blocked' if line.line_number in check.blocked_line_numbers }}">
-            {{ line.line_number }}</td>
-          {% for name in line_fields %}
-          <td><input name="f:lines[{{ line.line_number }}].{{ name }}" value="{{ line[name] | plain }}"
-                     aria-label="ligne {{ line.line_number }} {{ name }}"></td>
-          {% endfor %}
-          <td>{{ line.computed_total | eur }}</td>
-        </tr>
+  <div class="card mb-3">
+    <div class="card-header"><h3 class="card-title">
+      <i class="ti ti-file-text me-2"></i>Commande</h3></div>
+    <div class="card-body">
+      <div class="row g-3">
+      {% for name, label in header_fields[:5] %}
+        <div class="col-md">
+          <label class="form-label">{{ label }}</label>
+          <input name="f:{{ name }}" class="form-control" value="{{ review.order[name] | plain }}">
+        </div>
       {% endfor %}
-      </tbody>
-    </table>
+      </div>
     </div>
-
-    <div class="grid">
-    {% for name, label in header_fields[5:] %}
-      <label>{{ label }}
-        <input name="f:{{ name }}" value="{{ review.order[name] | plain }}">
-      </label>
-    {% endfor %}
-      <label>Total HT calculé <input value="{{ review.order.computed_total_ht | eur }}" disabled></label>
-      <label>Total TTC calculé <input value="{{ check.reliable_total_ttc | eur }}" disabled></label>
+    <div class="table-responsive">
+      <table class="table table-vcenter card-table table-edit">
+        <thead><tr><th>#</th><th>Réf.</th><th>Désignation</th><th>Qté</th><th>PU HT</th>
+                   <th>TVA %</th><th>Total HT écrit</th><th class="text-end">Total HT calculé</th></tr></thead>
+        <tbody>
+        {% for line in review.order.lines %}
+          <tr class="{{ 'line-blocked' if line.line_number in check.blocked_line_numbers }}">
+            <td>{{ line.line_number }}</td>
+            {% for name in line_fields %}
+            <td><input name="f:lines[{{ line.line_number }}].{{ name }}" class="form-control form-control-sm"
+                       value="{{ line[name] | plain }}" aria-label="ligne {{ line.line_number }} {{ name }}"></td>
+            {% endfor %}
+            <td class="text-end">{{ line.computed_total | eur }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
     </div>
-    {% if editable %}<button type="submit" class="secondary">Enregistrer les corrections</button>{% endif %}
+    <div class="card-body">
+      <div class="row g-3">
+      {% for name, label in header_fields[5:] %}
+        <div class="col-md-3">
+          <label class="form-label">{{ label }}</label>
+          <input name="f:{{ name }}" class="form-control" value="{{ review.order[name] | plain }}">
+        </div>
+      {% endfor %}
+        <div class="col-md-3">
+          <label class="form-label">Total HT calculé</label>
+          <div class="form-control-plaintext fw-bold">{{ review.order.computed_total_ht | eur }}</div>
+        </div>
+        <div class="col-md-3">
+          <label class="form-label">Total TTC calculé</label>
+          <div class="form-control-plaintext fw-bold">{{ check.reliable_total_ttc | eur }}</div>
+        </div>
+      </div>
+    </div>
+    {% if editable %}
+    <div class="card-footer text-end">
+      <button type="submit" class="btn btn-outline-primary">Enregistrer les corrections</button>
+    </div>
+    {% endif %}
+  </div>
   </fieldset>
 </form>
 
 {# --- Validation ------------------------------------------------------------------------ #}
 {% if editable %}
-<form method="post" action="/commandes/{{ review.id }}/valider">
-  <input type="hidden" name="version" value="{{ review.version }}">
-  <button type="submit" {% if not check.is_ready %}disabled{% endif %}>
-    Valider et envoyer à l'ERP</button>
-  {% if not check.is_ready %}
-  <p class="small">Impossible tant qu'il reste une anomalie bloquante (❌).</p>
-  {% endif %}
-</form>
+<div class="card mb-3">
+  <div class="card-body d-flex align-items-center gap-3">
+    <form method="post" action="/commandes/{{ review.id }}/valider">
+      <input type="hidden" name="version" value="{{ review.version }}">
+      <button type="submit" {% if not check.is_ready %}disabled{% endif %} class="btn btn-success">
+        <i class="ti ti-send me-1"></i> Valider et envoyer à l'ERP</button>
+    </form>
+    {% if not check.is_ready %}
+    <div class="text-secondary">Impossible tant qu'il reste une anomalie bloquante (❌).</div>
+    {% endif %}
+  </div>
+</div>
 {% endif %}
 
 {# --- Assistant (agent) : brouillon de mail au client -------------------------------- #}
 {% if can_prepare_reply or review.reply %}
-<article>
-  <h3>✉️ Réponse au client</h3>
-  {% if review.reply %}
-  <label>Objet <input value="{{ review.reply.subject }}"></label>
-  <label>Message <textarea rows="10">{{ review.reply.body }}</textarea></label>
-  <p class="small">Brouillon préparé par l'assistant (outils utilisés :
-    {{ review.reply.tools_used | join(", ") or "aucun" }}). Rien n'a été envoyé : relisez,
-    modifiez, puis copiez-le dans votre messagerie.</p>
-  {% endif %}
-  {% if can_prepare_reply %}
-  <form method="post" action="/commandes/{{ review.id }}/reponse">
-    <input type="hidden" name="version" value="{{ review.version }}">
-    <button type="submit" class="secondary">
-      {{ "Préparer à nouveau" if review.reply else "Préparer la réponse au client" }}</button>
-    <p class="small">L'assistant consulte la commande, le tarif du client et ses documents,
-      puis rédige le mail (environ 1 minute).</p>
-  </form>
-  {% endif %}
-</article>
+<div class="card mb-3">
+  <div class="card-header"><h3 class="card-title">
+    <i class="ti ti-mail-forward me-2"></i>Réponse au client</h3></div>
+  <div class="card-body">
+    {% if review.reply %}
+    <div class="mb-3">
+      <label class="form-label">Objet</label>
+      <input class="form-control" value="{{ review.reply.subject }}">
+    </div>
+    <div class="mb-2">
+      <label class="form-label">Message</label>
+      <textarea class="form-control" rows="9">{{ review.reply.body }}</textarea>
+    </div>
+    <div class="form-hint mb-3">Brouillon préparé par l'assistant (outils utilisés :
+      {{ review.reply.tools_used | join(", ") or "aucun" }}). Rien n'a été envoyé : relisez,
+      modifiez, puis copiez-le dans votre messagerie.</div>
+    {% endif %}
+    {% if can_prepare_reply %}
+    <form method="post" action="/commandes/{{ review.id }}/reponse" class="d-flex align-items-center gap-3">
+      <input type="hidden" name="version" value="{{ review.version }}">
+      <button type="submit" class="btn btn-primary">
+        {{ "Préparer à nouveau" if review.reply else "Préparer la réponse au client" }}</button>
+      <div class="form-hint">L'assistant consulte la commande, le tarif du client et ses
+        documents, puis rédige le mail (environ 1 minute).</div>
+    </form>
+    {% endif %}
+  </div>
+</div>
 {% endif %}
 
 {# --- Journal --------------------------------------------------------------------------- #}
-<details>
-  <summary>Journal ({{ review.events | length }})</summary>
-  <table>
-    <tbody>
-    {% for event in review.events %}
-      <tr><td class="small">{{ event.at.strftime("%d/%m/%Y %H:%M:%S") }}</td>
-          <td>{{ event.by }}</td><td>{{ event.action }}</td><td>{{ event.detail }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-</details>
-<p><a href="/">← Toutes les commandes</a></p>
+<div class="card">
+  <div class="card-header"><h3 class="card-title">
+    <i class="ti ti-history me-2"></i>Journal ({{ review.events | length }})</h3></div>
+  <div class="table-responsive">
+    <table class="table table-vcenter card-table">
+      <tbody>
+      {% for event in review.events %}
+        <tr><td class="text-secondary text-nowrap">{{ event.at.strftime("%d/%m/%Y %H:%M:%S") }}</td>
+            <td>{{ event.by }}</td><td><span class="badge bg-secondary-lt">{{ event.action }}</span></td>
+            <td>{{ event.detail }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
 {% endblock %}
