@@ -63,7 +63,7 @@
     <table class="table table-vcenter card-table table-hover">
       <thead>
         <tr><th>Reçue le</th><th>Document</th><th>Client</th><th>N° de commande</th>
-            <th class="text-end">Total HT calculé</th><th>Statut</th></tr>
+            <th class="text-end">Total HT calculé</th><th>Statut</th><th></th></tr>
       </thead>
       <tbody>
       {% for review, status in rows %}
@@ -76,6 +76,16 @@
           <td>{{ status_badge(status.value) }}
             {% if review.erp_reference %}<span class="text-secondary small ms-1">{{ review.erp_reference }}</span>{% endif %}
             {% if review.triage and review.triage.simple %}<span class="badge bg-azure-lt ms-1" title="aurait pu passer seule">🤖</span>{% endif %}</td>
+          <td class="text-end">
+            {% if not review.decided %}
+            <form method="post" action="/commandes/{{ review.id }}/supprimer"
+                  onsubmit="return confirm('Supprimer cette commande de la liste ?')">
+              <input type="hidden" name="version" value="{{ review.version }}">
+              <button type="submit" class="btn btn-sm btn-ghost-danger" title="Supprimer">
+                <i class="ti ti-trash"></i> Supprimer</button>
+            </form>
+            {% endif %}
+          </td>
         </tr>
       {% endfor %}
       </tbody>

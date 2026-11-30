@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.0.0-beta20/dist/css/tabler.min.css">
+  <style> body { background: #fff; padding: 1rem; } pre { white-space: pre-wrap; font-family: inherit; } </style>
+</head>
+<body>
+  <dl class="row mb-3 small">
+    <dt class="col-3">De</dt><dd class="col-9">{{ mail.sender or "—" }}</dd>
+    <dt class="col-3">À</dt><dd class="col-9">{{ mail.to or "—" }}</dd>
+    <dt class="col-3">Date</dt><dd class="col-9">{{ mail.date or "—" }}</dd>
+    <dt class="col-3">Objet</dt><dd class="col-9 fw-bold">{{ mail.subject or "—" }}</dd>
+  </dl>
+  <hr>
+  <pre>{{ mail.body }}</pre>
+  {% if mail.attachments %}
+  <hr>
+  <div class="small text-secondary">Pièces jointes : {{ mail.attachments | join(", ") }}</div>
+  {% endif %}
+</body>
+</html>

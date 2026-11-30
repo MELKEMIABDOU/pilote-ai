@@ -14,7 +14,7 @@ from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app.adapters.extraction.order_document import ORDER_FILE_SUFFIXES
@@ -27,6 +27,7 @@ from app.domain.models import Severity
 from app.domain.review import OrderReview, Stage, Status
 from app.domain.rules import format_eur, format_rate
 from app.web.auth import COOKIE, Sessions, current_user
+from app.web.document_view import read_mail, safe_document
 
 router = APIRouter(tags=["revue ADV"])
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -136,7 +137,15 @@ def upload(request: Request, document: Annotated[UploadFile, File()]) -> Respons
     stored = upload_dir / f"{uuid.uuid4().hex}{suffix}"  # nom généré : pas d'écrasement
     stored.write_bytes(content)
     try:
-        review = _service(request).receive(stored, source=name, by=_user(request))
+        # Un mail (.eml) envoyé à la main : on garde aussi l'adresse du client pour lui répondre.
+        mail = read_mail(stored) if suffix == ".eml" else None
+        review = _service(request).receive(
+            stored,
+            source=name,
+            by=_user(request),
+            customer_email=mail.sender_address or None if mail else None,
+            mail_message_id=mail.message_id or None if mail else None,
+        )
     except CopiloteError as exc:
         return RedirectResponse(f"/?erreur={quote(f'{name} : {exc}')}", 303)
     return _back(review.id)
@@ -157,7 +166,11 @@ def dashboard(request: Request) -> Response:
 @router.post("/boite")
 def collect(request: Request) -> Response:
     """Relève la boîte mail : chaque mail devient une ou plusieurs commandes à revoir."""
-    report = collect_mail(request.app.state.inbox, _service(request))
+    report = collect_mail(
+        request.app.state.inbox,
+        _service(request),
+        allowed_senders=request.app.state.allowed_senders,
+    )
     message = report.summary + "".join(f" — {failure}" for failure in report.failed)
     return RedirectResponse(f"/?info={quote(message)}", status_code=303)
 
@@ -171,6 +184,32 @@ def show(request: Request, review_id: str, erreur: str | None = None) -> Respons
     return templates.TemplateResponse(
         request, "review.html", _context(_service(request), review, erreur)
     )
+
+
+@router.get("/commandes/{review_id}/document")
+def document(request: Request, review_id: str) -> Response:
+    """Le document original (PDF, mail…), affiché à côté de la lecture du copilote."""
+    try:
+        review = _service(request).get(review_id)
+    except CopiloteError:
+        return Response("commande introuvable", status_code=404)
+    path = safe_document(review.document_path, request.app.state.upload_dir)
+    if path is None:
+        return Response("document non disponible", status_code=404)
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        return FileResponse(
+            path,
+            media_type="application/pdf",
+            filename=review.source.split(" — ")[0],
+            content_disposition_type="inline",  # affiché dans la page, pas téléchargé
+        )
+    if suffix == ".eml":
+        return templates.TemplateResponse(request, "mail_view.html", {"mail": read_mail(path)})
+    if suffix in {".txt", ".md"}:
+        return FileResponse(path, media_type="text/plain; charset=utf-8")
+    # Excel, Word, HTML : téléchargement (un HTML reçu n'est jamais exécuté dans la page).
+    return FileResponse(path, filename=review.source.split(" — ")[0])
 
 
 @router.post("/commandes/{review_id}/corriger")
@@ -210,6 +249,39 @@ def validate(request: Request, review_id: str, version: Annotated[int, Form()]) 
     return _back(review_id)
 
 
+@router.post("/commandes/{review_id}/supprimer")
+def delete(request: Request, review_id: str, version: Annotated[int, Form()]) -> Response:
+    try:
+        review = _service(request).delete(review_id, by=_user(request), version=version)
+    except CopiloteError as exc:
+        return _back(review_id, str(exc))
+    return RedirectResponse(f"/?info={quote(f'Commande supprimée : {review.source}')}", 303)
+
+
+@router.post("/commandes/{review_id}/envoyer")
+def send_reply(
+    request: Request,
+    review_id: str,
+    destinataire: Annotated[str, Form()],
+    objet: Annotated[str, Form()],
+    message: Annotated[str, Form()],
+    version: Annotated[int, Form()],
+) -> Response:
+    """Envoie au client le mail relu par l'ADV (clic humain obligatoire)."""
+    try:
+        _service(request).send_reply(
+            review_id,
+            to=destinataire,
+            subject=objet,
+            body=message,
+            by=_user(request),
+            version=version,
+        )
+    except CopiloteError as exc:
+        return _back(review_id, str(exc))
+    return _back(review_id)
+
+
 @router.post("/commandes/{review_id}/reponse")
 def prepare_reply(request: Request, review_id: str, version: Annotated[int, Form()]) -> Response:
     """L'assistant (agent) prépare le mail au client ; rien n'est envoyé."""
@@ -229,8 +301,12 @@ def _context(service: ReviewService, review: OrderReview, error: str | None) -> 
         "status": status,
         "can_prepare_reply": service.has_assistant and status in {Status.TO_FIX, Status.REFUSED},
         "refused": status is Status.REFUSED,
-        # Une commande refusée ne se corrige pas : on répond au client.
-        "editable": review.stage is Stage.DRAFT and status is not Status.REFUSED,
+        "has_document": bool(review.document_path),
+        "mail_sender": service.mail_sender_address,
+        "document_kind": (review.document_path or "").rsplit(".", 1)[-1].lower(),
+        # Une commande refusée reste corrigeable : la référence peut être une erreur de
+        # lecture ou une faute de frappe (audit E1). La validation, elle, reste bloquée.
+        "editable": review.stage is Stage.DRAFT,
         "error": error,
         "header_fields": HEADER_FIELDS,
         "line_fields": LINE_FIELDS,

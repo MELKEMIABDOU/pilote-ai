@@ -3,13 +3,16 @@
 from email.message import EmailMessage
 from pathlib import Path
 
+import pytest
+
 from app.adapters.erp.fake import FakeERP
 from app.adapters.mail.folder import FolderInbox
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
-from app.application.collect_mail import collect_mail
+from app.application.collect_mail import collect_mail, is_order_mail
 from app.application.extract_order import ExtractionOutcome
 from app.application.review_order import ReviewService
 from app.domain.errors import ExtractionError, LLMError
+from app.ports.inbox import IncomingMail
 from tests.fixtures.orders import make_order
 from tests.unit.test_review_service import outcome_for
 
@@ -130,3 +133,49 @@ def test_a_path_in_an_attachment_name_cannot_escape_the_work_folder(tmp_path: Pa
 
     assert reader.read == ["pirate.pdf"]
     assert not (tmp_path / "pirate.pdf").exists()
+
+
+def mail_from(sender: str) -> IncomingMail:
+    return IncomingMail(key="k", sender=sender, subject="s", documents=())
+
+
+@pytest.mark.parametrize(
+    "sender",
+    [
+        "Google <no-reply@accounts.google.com>",
+        "noreply@exemple.test",
+        "Mail Delivery Subsystem <mailer-daemon@googlemail.com>",
+        "Notifications <notification@facebookmail.com>",
+        "Google Workspace <workspace-noreply@google.com>",
+    ],
+)
+def test_automated_mails_are_never_orders(sender: str) -> None:
+    assert not is_order_mail(mail_from(sender))
+
+
+def test_a_customer_mail_is_an_order() -> None:
+    assert is_order_mail(mail_from("Épicerie Martin <commandes@epicerie-martin.fr>"))
+
+
+def test_only_allowed_senders_when_the_list_is_set() -> None:
+    allowed = ("achats@epicerie.fr", "@client.fr")
+
+    assert is_order_mail(mail_from("achats@epicerie.fr"), allowed)
+    assert is_order_mail(mail_from("Paul <paul@client.fr>"), allowed)
+    assert not is_order_mail(mail_from("inconnu@autre.fr"), allowed)
+
+
+def test_ignored_mails_stay_in_the_inbox_and_are_not_read(tmp_path: Path) -> None:
+    reader = Reader()
+    inbox, service = setup(tmp_path, reader)
+    google = write_mail(tmp_path / "inbox", "g1", attachments={"x.pdf": b"%PDF"})
+    google.write_bytes(
+        google.read_bytes().replace(b"commandes@example.test", b"no-reply@accounts.google.com")
+    )
+
+    report = collect_mail(inbox, service)
+
+    assert report.ignored == 1
+    assert reader.read == []  # le LLM n'a rien lu
+    assert google.is_file()  # toujours dans la boîte
+    assert "1 mail(s) ignoré(s)" in report.summary

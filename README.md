@@ -21,6 +21,11 @@ agent : le LLM choisit lui-même ses outils (`voir_commande`, `voir_tarif_client
 aucun outil d'envoi (l'ADV relit et copie le brouillon), 5 étapes maximum, résultats des
 outils passés comme données. Le journal note qui l'a lancé et les outils utilisés.
 
+L'ADV relit et modifie le brouillon, puis clique **Envoyer au client** : le mail part depuis la
+boîte Gmail configurée (SMTP, même mot de passe d'application), à l'adresse qui a envoyé la
+commande, **dans le même fil**. Un seul envoi par brouillon, noté dans le journal (qui, quand,
+à qui). Sans boîte Gmail configurée, le bouton n'apparaît pas : copier le texte à la main.
+
 Mesurer l'agent (6 commandes à corriger, mails notés automatiquement : points cités, aucun
 montant inventé, politesse, pas de lien, piège) :
 
@@ -83,8 +88,10 @@ uv run python -m app.cli relever
    COPILOTE_MAIL_POLL_MINUTES=5
    ```
 4. `uv run uvicorn app.main:app` : toutes les 5 minutes, les nouveaux mails deviennent des
-   commandes à revoir. Traités → dossier Gmail `Copilote-Traites` ; illisibles →
-   `Copilote-Erreurs`.
+   commandes à revoir. Les mails **restent dans la boîte de réception** : ils reçoivent
+   seulement le libellé `Copilote-Traites` (ou `Copilote-Erreurs` s'ils sont illisibles), et
+   ne sont jamais relus. Les mails automatiques (no-reply, Google…) sont ignorés.
+   `COPILOTE_MAIL_KEEP_IN_INBOX=false` : les déplacer hors de la boîte de réception.
 
 ⚠️ Chaque mail lance la lecture par le LLM (Ollama), même quand personne ne regarde.
 `COPILOTE_MAIL_POLL_MINUTES=0` : relevé seulement avec le bouton.

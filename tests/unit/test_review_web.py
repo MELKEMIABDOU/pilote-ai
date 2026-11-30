@@ -122,3 +122,14 @@ def test_the_inbox_button_turns_mails_into_orders(client: TestClient, tmp_path: 
 
     assert "1 commande(s) reçue(s) par mail" in page
     assert "bc.pdf — mail de" in page
+
+
+def test_the_delete_button_removes_the_order_from_the_list(client: TestClient) -> None:
+    review_id = upload(client)
+    page = client.get(f"/commandes/{review_id}").text
+    assert "Supprimer cette commande" in page
+
+    page = client.post(f"/commandes/{review_id}/supprimer", data={"version": version_of(page)}).text
+
+    assert "Commande supprimée : commande.pdf" in page
+    assert f"/commandes/{review_id}" not in page

@@ -27,7 +27,9 @@ from app.web.auth import Sessions, install_auth, load_secret
 logger = logging.getLogger(__name__)
 
 
-async def poll_mail(inbox: Inbox, service: ReviewService, *, minutes: int) -> None:
+async def poll_mail(
+    inbox: Inbox, service: ReviewService, *, minutes: int, allowed: tuple[str, ...] = ()
+) -> None:
     """Relevé automatique : toutes les ``minutes``, les nouveaux mails deviennent des commandes.
 
     Le relevé tourne dans un thread (il appelle le LLM, qui prend du temps) : la page reste
@@ -35,7 +37,9 @@ async def poll_mail(inbox: Inbox, service: ReviewService, *, minutes: int) -> No
     """
     while True:
         try:
-            report = await anyio.to_thread.run_sync(collect_mail, inbox, service)
+            report = await anyio.to_thread.run_sync(
+                lambda: collect_mail(inbox, service, allowed_senders=allowed)
+            )
             if report.orders or report.failed:
                 logger.info("mail collected", extra={"summary": report.summary})
         except Exception:  # la boucle doit survivre à tout : on journalise et on continue
@@ -66,7 +70,12 @@ def create_app(
         polling = None
         if settings.mail_poll_minutes:
             polling = asyncio.create_task(
-                poll_mail(inbox, service, minutes=settings.mail_poll_minutes)
+                poll_mail(
+                    inbox,
+                    service,
+                    minutes=settings.mail_poll_minutes,
+                    allowed=settings.allowed_senders,
+                )
             )
         yield
         if polling is not None:
@@ -78,6 +87,7 @@ def create_app(
     application.state.adv_user = settings.adv_user
     application.state.upload_dir = settings.upload_dir
     application.state.inbox = inbox
+    application.state.allowed_senders = settings.allowed_senders
     application.state.inbox_dir_label = (
         f"la boîte {settings.imap_user}" if settings.imap_user else str(settings.inbox_dir)
     )

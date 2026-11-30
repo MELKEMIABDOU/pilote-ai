@@ -57,7 +57,8 @@
 <script>
   // Un formulaire envoyé ne peut pas être renvoyé par un double clic (le serveur le refuse
   // de toute façon : c'est juste plus clair pour l'ADV).
-  document.querySelectorAll("form").forEach(form => form.addEventListener("submit", () => {
+  document.querySelectorAll("form").forEach(form => form.addEventListener("submit", event => {
+    if (event.defaultPrevented) return;  // ex. « Annuler » dans une confirmation
     form.querySelectorAll("button").forEach(b => { b.disabled = true; b.classList.add("btn-loading"); });
   }));
 </script>

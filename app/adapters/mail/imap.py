@@ -2,8 +2,9 @@
 
 - Lit TOUS les mails du dossier de réception (``INBOX``) : utiliser une adresse DÉDIÉE aux
   commandes, pas une boîte personnelle.
-- Après traitement, le mail est DÉPLACÉ dans ``Copilote-Traites`` (ou ``Copilote-Erreurs``) :
-  il n'est jamais relu, et l'ADV voit dans Gmail ce qui a été traité.
+- Après traitement, le mail RESTE dans la boîte de réception et reçoit le libellé
+  ``Copilote-Traites`` (ou ``Copilote-Erreurs``) : il n'est jamais relu, et l'ADV voit dans
+  Gmail ce qui a été traité. Rien n'est supprimé.
 - Une connexion par opération : simple, et rien ne reste ouvert entre deux relevés.
 
 Gmail : activer la validation en 2 étapes, puis créer un « mot de passe d'application »
@@ -39,19 +40,28 @@ class ImapInbox:
         password: str,
         work_dir: str | Path,
         folder: str = "INBOX",
+        keep_in_inbox: bool = True,
         connect: Callable[[str], imaplib.IMAP4] | None = None,  # injectable pour les tests
     ) -> None:
+        """``keep_in_inbox`` (Gmail) : le mail traité RESTE dans la boîte de réception et reçoit
+        seulement le libellé ``Copilote-Traites`` ; les relevés suivants ignorent ce libellé.
+        Hors Gmail (pas de libellés), le mail est déplacé dans le dossier."""
         self._host = host
         self._user = user
         self._password = password
         self._work = Path(work_dir)
         self._folder = folder
+        self._keep = keep_in_inbox and "gmail" in host.casefold()
         self._connect = connect or (lambda host: imaplib.IMAP4_SSL(host, timeout=30))
 
     def fetch(self) -> list[IncomingMail]:
         mails = []
         with self._session() as imap:
-            _, data = imap.uid("SEARCH", "ALL")
+            if self._keep:  # recherche Gmail : seulement les mails pas encore étiquetés
+                query = f'"-label:{DONE_FOLDER} -label:{FAILED_FOLDER}"'
+                _, data = imap.uid("SEARCH", "X-GM-RAW", query)
+            else:
+                _, data = imap.uid("SEARCH", "ALL")
             for uid in (data[0] or b"").decode().split():
                 _, parts = imap.uid("FETCH", uid, "(RFC822)")
                 raw = next(
@@ -98,6 +108,11 @@ class ImapInbox:
     def _move(self, mail: IncomingMail, folder: str) -> None:
         with self._session() as imap:
             imap.create(folder)  # « existe déjà » renvoie NO : sans importance
+            if self._keep:
+                # Gmail : copier dans un dossier = AJOUTER le libellé ; le mail reste dans la
+                # boîte de réception, rien n'est supprimé.
+                imap.uid("COPY", mail.ref, folder)
+                return
             try:
                 status, _ = imap.uid("MOVE", mail.ref, folder)
             except imaplib.IMAP4.error:

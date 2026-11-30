@@ -9,6 +9,7 @@ from app.adapters.erp.fake import FakeERP
 from app.adapters.llm.ollama import OllamaLLM
 from app.adapters.mail.folder import FolderInbox
 from app.adapters.mail.imap import ImapInbox
+from app.adapters.mail.smtp import SmtpMailSender
 from app.adapters.persistence.json_catalogue import JsonCatalogue
 from app.adapters.persistence.json_customers import JsonCustomerDirectory
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
@@ -64,6 +65,14 @@ def build_review_service(settings: Settings) -> ReviewService:
     )
     # Le RAG n'est proposé à l'assistant que si des documents ont déjà été indexés.
     search = _LazySearch(settings) if settings.vector_store_path.is_file() else None
+    # Envoi des réponses : avec la même boîte Gmail que la réception, si elle est configurée.
+    sender = None
+    if settings.imap_user and settings.imap_password is not None:
+        sender = SmtpMailSender(
+            host=settings.smtp_host,
+            user=settings.imap_user,
+            password=settings.imap_password.get_secret_value().replace(" ", ""),
+        )
     return ReviewService(
         read=_LazyReader(settings),
         repository=SqliteReviewRepository(settings.review_db_path),
@@ -73,6 +82,7 @@ def build_review_service(settings: Settings) -> ReviewService:
         auto_max_total_ht=settings.auto_max_total_ht,
         assistant=ReplyAssistant(llm),
         search=search,
+        mail_sender=sender,
     )
 
 
@@ -88,5 +98,6 @@ def build_inbox(settings: Settings) -> Inbox:
             # Gmail affiche le mot de passe d'application avec des espaces : on les retire.
             password=settings.imap_password.get_secret_value().replace(" ", ""),
             work_dir=work_dir,
+            keep_in_inbox=settings.mail_keep_in_inbox,
         )
     return FolderInbox(settings.inbox_dir, work_dir)

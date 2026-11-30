@@ -36,10 +36,21 @@ class Settings(BaseSettings):
     inbox_dir: Path = Path("data/inbox")  # boîte de réception : y déposer les mails (.eml)
     # Vraie boîte mail (IMAP). Si imap_user est vide, on utilise le dossier inbox_dir.
     imap_host: str = "imap.gmail.com"
+    smtp_host: str = "smtp.gmail.com"  # envoi des réponses aux clients (même compte)
     imap_user: str | None = None
     imap_password: SecretStr | None = None  # Gmail : « mot de passe d'application »
     # Relevé automatique toutes les N minutes (0 = désactivé : bouton seulement).
     mail_poll_minutes: int = Field(default=0, ge=0)
+    # Gmail : garder les mails traités dans la boîte de réception (libellé seulement).
+    mail_keep_in_inbox: bool = True
+    # Expéditeurs acceptés, séparés par des virgules (adresses ou domaines, ex.
+    # « achats@epicerie.fr,@client.fr »). Vide = tous, sauf les mails automatiques.
+    mail_allowed_senders: str = ""
+
+    @property
+    def allowed_senders(self) -> tuple[str, ...]:
+        return tuple(s.strip() for s in self.mail_allowed_senders.split(",") if s.strip())
+
     adv_user: str = "adv"  # nom dans le journal pour les actions sans connexion (CLI)
     users_path: Path = Path("data/users.json")  # comptes ADV (empreintes, jamais en clair)
     session_secret_path: Path = Path("data/session_secret")  # clé de signature des sessions

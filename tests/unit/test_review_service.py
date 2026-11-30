@@ -152,3 +152,41 @@ def test_the_customer_tariff_is_applied_in_the_review(tmp_path: Path) -> None:
     with pytest.raises(ReviewError, match="bloquante"):
         service.validate_and_send(review.id, by="adv", version=review.version)
     assert setup.erp.count() == 0
+
+
+def test_a_wrong_order_can_be_deleted_from_the_list(tmp_path: Path) -> None:
+    setup = Setup(tmp_path)
+    review = setup.service.receive(tmp_path / "c.pdf", source="c.pdf", by="adv")
+
+    deleted = setup.service.delete(review.id, by="Sarah Martin", version=review.version)
+
+    assert setup.service.all() == []  # plus dans la liste
+    assert deleted.events[-1].action == "supprimée"  # mais tracée
+    assert deleted.events[-1].by == "Sarah Martin"
+    stored = SqliteReviewRepository(tmp_path / "reviews.db").get(review.id)
+    assert stored is not None
+    assert stored.deleted  # toujours en base, pour la trace
+
+
+def test_a_deleted_order_can_no_longer_be_used(tmp_path: Path) -> None:
+    # Audit E3 : avant, une commande supprimée restait validable par son adresse.
+    setup = Setup(tmp_path)
+    review = setup.service.receive(tmp_path / "c.pdf", source="c.pdf", by="adv")
+    deleted = setup.service.delete(review.id, by="adv", version=review.version)
+
+    with pytest.raises(ReviewError, match="supprimée"):
+        setup.service.validate_and_send(review.id, by="adv", version=deleted.version)
+    with pytest.raises(ReviewError, match="supprimée"):
+        setup.service.correct(review.id, {"customer_name": "X"}, by="adv", version=deleted.version)
+    with pytest.raises(ReviewError, match="supprimée"):
+        setup.service.get(review.id)
+    assert setup.erp.count() == 0
+
+
+def test_a_sent_order_cannot_be_deleted(tmp_path: Path) -> None:
+    setup = Setup(tmp_path)
+    review = setup.service.receive(tmp_path / "c.pdf", source="c.pdf", by="adv")
+    sent = setup.service.validate_and_send(review.id, by="adv", version=review.version)
+
+    with pytest.raises(ReviewError, match="supprimer"):
+        setup.service.delete(review.id, by="adv", version=sent.version)

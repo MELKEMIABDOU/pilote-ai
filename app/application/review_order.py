@@ -11,6 +11,7 @@ au démarrage avec la MÊME clé, et l'ERP ne crée pas de doublon.
 from __future__ import annotations
 
 import logging
+import re
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime
@@ -22,9 +23,10 @@ from app.application.dashboard import Dashboard, build_dashboard
 from app.application.extract_order import ExtractionOutcome
 from app.application.reply_tools import DocumentSearch, build_tools
 from app.application.rule_settings import rule_settings_for
-from app.domain.errors import ConflictError, ReviewError
+from app.domain.duplicates import duplicate_anomaly
+from app.domain.errors import ConflictError, CopiloteError, ReviewError
 from app.domain.models import PurchaseOrder
-from app.domain.review import REFUSED_MESSAGE, OrderReview, Stage, Status
+from app.domain.review import OrderReview, Stage, Status
 from app.domain.rules import OrderCheck, RuleSettings
 from app.domain.triage import (
     DEFAULT_MAX_TOTAL_HT,
@@ -34,11 +36,13 @@ from app.domain.triage import (
 )
 from app.ports.catalogue import Catalogue
 from app.ports.customers import CustomerDirectory
+from app.ports.mail_sender import MailSender
 from app.ports.reviews import ERP, ReviewRepository
 
 logger = logging.getLogger(__name__)
 
 ReadOrder = Callable[[Path], ExtractionOutcome]
+_EMAIL = re.compile(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+")
 
 
 def _now() -> datetime:
@@ -57,6 +61,7 @@ class ReviewService:
         auto_max_total_ht: Decimal = DEFAULT_MAX_TOTAL_HT,
         assistant: ReplyAssistant | None = None,
         search: DocumentSearch | None = None,
+        mail_sender: MailSender | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._read = read
@@ -67,10 +72,18 @@ class ReviewService:
         self._auto_max_total_ht = auto_max_total_ht
         self._assistant = assistant
         self._search = search
+        self._mail_sender = mail_sender
         self._clock = clock
 
     def receive(
-        self, path: Path, *, source: str, by: str, review_id: str | None = None
+        self,
+        path: Path,
+        *,
+        source: str,
+        by: str,
+        review_id: str | None = None,
+        customer_email: str | None = None,
+        mail_message_id: str | None = None,
     ) -> OrderReview:
         """Lit le document avec le LLM et enregistre la commande « à corriger » ou « prête ».
 
@@ -80,11 +93,14 @@ class ReviewService:
         if review_id is not None and (existing := self._repository.get(review_id)) is not None:
             return existing
         outcome = self._read(path)
+        # Audit M1 : une commande déjà reçue du même client → alerte bloquante, pas de
+        # double saisie dans l'ERP.
+        duplicate = duplicate_anomaly(outcome.order, self._repository.all())
         review = OrderReview.receive(
             id=review_id or uuid.uuid4().hex,
             source=source,
             order=outcome.order,
-            extraction_anomalies=outcome.anomalies,
+            extraction_anomalies=(*outcome.anomalies, *((duplicate,) if duplicate else ())),
             by=by,
             at=self._clock(),
             detail=f"{source} lu par {outcome.model_name} en {outcome.seconds:.1f} s",
@@ -92,7 +108,14 @@ class ReviewService:
         # Mode observation : le verdict est noté À LA RÉCEPTION, avant toute correction.
         settings = self.settings_for(review.order)
         verdict = triage(review.check(settings), settings, max_total_ht=self._auto_max_total_ht)
-        review = review.model_copy(update={"triage": verdict})
+        review = review.model_copy(
+            update={
+                "triage": verdict,
+                "document_path": str(path),
+                "customer_email": customer_email,
+                "mail_message_id": mail_message_id,
+            }
+        )
         self._repository.add(review)
         return review
 
@@ -100,10 +123,20 @@ class ReviewService:
         review = self._repository.get(review_id)
         if review is None:
             raise ReviewError(f"commande {review_id} introuvable")
+        if review.deleted:
+            # Audit E3 : supprimée = plus aucune action possible (ni correction, ni ERP).
+            raise ReviewError("cette commande a été supprimée")
         return review
 
     def all(self) -> list[OrderReview]:
-        return self._repository.all()
+        """Les commandes affichées (sans celles que l'ADV a supprimées)."""
+        return [review for review in self._repository.all() if not review.deleted]
+
+    def delete(self, review_id: str, *, by: str, version: int) -> OrderReview:
+        review = self._load(review_id, version)
+        updated = review.delete(by=by, at=self._clock())
+        self._repository.save(updated, expected_version=review.version)
+        return updated
 
     # --- Contrôles avec le profil du client -------------------------------------------------
 
@@ -121,19 +154,18 @@ class ReviewService:
         return review.status(self.settings_for(review.order))
 
     def dashboard(self, *, today: date, manual_minutes_per_order: int) -> Dashboard:
-        rows = [(r, self.status(r), self.check(r)) for r in self._repository.all()]
+        rows = [(r, self.status(r), self.check(r)) for r in self.all()]
         return build_dashboard(rows, today=today, manual_minutes_per_order=manual_minutes_per_order)
 
     def observation(self) -> ObservationStats:
         """Le tri automatique avait-il raison ? (commandes déjà validées par l'ADV)"""
-        return observation_stats(self._repository.all())
+        return observation_stats(self.all())
 
     def correct(
         self, review_id: str, corrections: dict[str, str], *, by: str, version: int
     ) -> OrderReview:
         """Applique toutes les corrections du formulaire d'un coup (une seule version)."""
         review = self._load(review_id, version)
-        self._require_not_refused(review)
         updated = review
         for field, text in corrections.items():
             updated = updated.correct(field, text, by=by, at=self._clock())
@@ -159,9 +191,43 @@ class ReviewService:
         self._repository.save(updated, expected_version=review.version)
         return updated
 
+    @property
+    def mail_sender_address(self) -> str | None:
+        """L'adresse qui envoie les réponses (None : envoi non configuré)."""
+        return self._mail_sender.sender_address if self._mail_sender else None
+
+    def send_reply(
+        self, review_id: str, *, to: str, subject: str, body: str, by: str, version: int
+    ) -> OrderReview:
+        """Envoie au client la réponse RELUE par l'ADV (texte final du formulaire).
+
+        Ordre sûr : on enregistre « envoyée » AVANT d'envoyer (un double clic échoue sur le
+        contrôle de version), puis on envoie ; si l'envoi échoue, on remet le brouillon.
+        """
+        if self._mail_sender is None:
+            raise ReviewError("envoi de mails non configuré (boîte Gmail dans .env)")
+        to, subject, body = to.strip(), subject.strip(), body.strip()
+        if not _EMAIL.fullmatch(to):
+            raise ReviewError(f"adresse du client invalide : « {to} »")
+        if not subject or not body:
+            raise ReviewError("l'objet et le message ne peuvent pas être vides")
+        review = self._load(review_id, version)
+        sent = review.mark_reply_sent(to=to, subject=subject, body=body, by=by, at=self._clock())
+        self._repository.save(sent, expected_version=review.version)
+        try:
+            self._mail_sender.send(
+                to=to, subject=subject, body=body, in_reply_to=review.mail_message_id
+            )
+        except CopiloteError:
+            self._repository.save(
+                review.model_copy(update={"version": sent.version + 1}),
+                expected_version=sent.version,
+            )
+            raise
+        return sent
+
     def acknowledge(self, review_id: str, index: int, *, by: str, version: int) -> OrderReview:
         review = self._load(review_id, version)
-        self._require_not_refused(review)
         updated = review.acknowledge(index, by=by, at=self._clock())
         self._repository.save(updated, expected_version=review.version)
         return updated
@@ -189,10 +255,6 @@ class ReviewService:
         if sent is not review:
             self._repository.save(sent, expected_version=review.version)
         return sent
-
-    def _require_not_refused(self, review: OrderReview) -> None:
-        if self.status(review) is Status.REFUSED:
-            raise ReviewError(REFUSED_MESSAGE)
 
     def _load(self, review_id: str, version: int) -> OrderReview:
         """La revue, si la page de l'ADV affichait bien la dernière version."""

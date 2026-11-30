@@ -123,7 +123,11 @@ def _collect(settings: Settings) -> int:
     from app.application.collect_mail import collect_mail
     from app.review_container import build_inbox, build_review_service
 
-    report = collect_mail(build_inbox(settings), build_review_service(settings))
+    report = collect_mail(
+        build_inbox(settings),
+        build_review_service(settings),
+        allowed_senders=settings.allowed_senders,
+    )
     print(report.summary + " — à revoir sur http://127.0.0.1:8000/")
     for failure in report.failed:
         print(f"ERREUR  {failure}", file=sys.stderr)

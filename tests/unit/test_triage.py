@@ -55,8 +55,12 @@ class Directory:
 
 
 def service_for(setup: Setup) -> ReviewService:
+    # Un n° de commande différent par fichier (« a.pdf » → « CMD-a ») : sinon les commandes
+    # suivantes seraient (à raison) signalées comme doublons.
     return ReviewService(
-        read=lambda path: outcome_for(setup.order),
+        read=lambda path: outcome_for(
+            setup.order.model_copy(update={"document_number": f"CMD-{path.stem}"})
+        ),
         repository=SqliteReviewRepository(setup.tmp_path / "reviews.db"),
         erp=setup.erp,
         customers=Directory(),

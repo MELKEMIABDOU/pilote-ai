@@ -47,15 +47,30 @@ def test_an_order_with_a_product_not_sold_is_refused(tmp_path: Path) -> None:
     assert svc.status(review) is Status.REFUSED
 
 
-def test_a_refused_order_can_be_neither_corrected_nor_validated(tmp_path: Path) -> None:
+def test_a_refused_order_cannot_be_validated(tmp_path: Path) -> None:
     svc = service(tmp_path)
     review = svc.receive(tmp_path / "c.pdf", source="c.pdf", by="adv")
 
     with pytest.raises(ReviewError, match="refusée"):
-        svc.correct(review.id, {"lines[1].product_code": "P006"}, by="adv", version=1)
-    with pytest.raises(ReviewError, match="refusée"):
-        svc.validate_and_send(review.id, by="adv", version=1)
+        svc.validate_and_send(review.id, by="adv", version=review.version)
     assert FakeERP(tmp_path / "erp.db").count() == 0
+
+
+def test_a_misread_reference_can_be_corrected_and_the_order_is_no_longer_refused(
+    tmp_path: Path,
+) -> None:
+    # Audit E1 : « ARC-904 » peut être une erreur de lecture ou une faute de frappe.
+    svc = service(tmp_path)
+    review = svc.receive(tmp_path / "c.pdf", source="c.pdf", by="adv")
+    assert svc.status(review) is Status.REFUSED
+
+    fixed = svc.correct(
+        review.id, {"lines[1].product_code": "P006"}, by="adv", version=review.version
+    )
+
+    assert svc.status(fixed) is Status.READY
+    sent = svc.validate_and_send(review.id, by="adv", version=fixed.version)
+    assert sent.erp_reference == "ERP-000001"
 
 
 def test_the_assistant_prepares_the_reply_for_a_refused_order(tmp_path: Path) -> None:

@@ -43,7 +43,7 @@ REFUSAL_CODES = frozenset({"UNKNOWN_PRODUCT"})
 
 REFUSED_MESSAGE = (
     "commande refusée : elle contient un produit que le magasin ne vend pas "
-    "(préparez la réponse au client)"
+    "(corrigez la référence si elle est mal lue, sinon préparez la réponse au client)"
 )
 
 
@@ -76,6 +76,8 @@ class CustomerReply(BaseModel):
     subject: str
     body: str
     tools_used: tuple[str, ...] = ()  # ex. ("voir_commande", "voir_tarif_client")
+    sent_to: str | None = None  # adresse à laquelle l'ADV l'a ENVOYÉ (None = brouillon)
+    sent_at: datetime | None = None
 
 
 # Champs que l'ADV peut corriger, et comment convertir le texte qu'elle tape.
@@ -102,6 +104,15 @@ class OrderReview(BaseModel):
     # avant cette fonctionnalité.
     triage: Triage | None = None
     reply: CustomerReply | None = None  # dernier brouillon de mail préparé par l'assistant
+    # Retirée de la liste par l'ADV (fausse commande, doublon…). Gardée en base : le journal
+    # dit qui l'a supprimée et quand.
+    deleted: bool = False
+    # Le fichier reçu (PDF, mail…), pour l'afficher à côté de la lecture. None = ancienne
+    # commande, reçue avant cette fonctionnalité.
+    document_path: str | None = None
+    # Commande reçue par mail : à qui répondre, et dans quel fil (Message-ID d'origine).
+    customer_email: str | None = None
+    mail_message_id: str | None = None
     events: tuple[ReviewEvent, ...] = ()
     version: int = 1
 
@@ -177,6 +188,35 @@ class OrderReview(BaseModel):
             event=ReviewEvent(
                 at=at, by=by, action="correction", detail=f"{field} : « {old} » → « {new} »"
             ),
+        )
+
+    def mark_reply_sent(
+        self, *, to: str, subject: str, body: str, by: str, at: datetime
+    ) -> OrderReview:
+        """Le mail au client est parti (texte final, relu et modifié par l'ADV)."""
+        if self.reply is None:
+            raise ReviewError("aucune réponse préparée")
+        if self.reply.sent_to:
+            raise ReviewError(f"réponse déjà envoyée à {self.reply.sent_to}")
+        sent = self.reply.model_copy(
+            update={"subject": subject, "body": body, "sent_to": to, "sent_at": at}
+        )
+        return self._next(
+            reply=sent,
+            event=ReviewEvent(
+                at=at, by=by, action="réponse envoyée", detail=f"à {to} : « {subject} »"
+            ),
+        )
+
+    def delete(self, *, by: str, at: datetime) -> OrderReview:
+        """Retire la commande de la liste. Interdit une fois validée : elle est partie à l'ERP."""
+        if self.decided:
+            raise ReviewError(
+                f"impossible de supprimer une commande déjà {self.stage.value} (trace ERP)"
+            )
+        return self._next(
+            deleted=True,
+            event=ReviewEvent(at=at, by=by, action="supprimée", detail="retirée de la liste"),
         )
 
     def with_reply(self, reply: CustomerReply, *, by: str, at: datetime) -> OrderReview:

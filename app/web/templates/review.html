@@ -9,7 +9,8 @@
   <div class="text-secondary mt-1">
     {% if review.erp_reference %}Envoyée à l'ERP : <strong>{{ review.erp_reference }}</strong>
     {% elif refused %}⛔ <strong>Commande refusée</strong> : elle contient un produit que le
-      magasin ne vend pas. Pas de correction ni de validation : préparez la réponse au client.
+      magasin ne vend pas. Si la référence est mal lue ou mal tapée, corrigez-la ; sinon,
+      préparez la réponse au client.
     {% elif editable %}Corrigez si besoin, puis validez.{% endif %}
   </div>
   {% if review.triage %}
@@ -18,6 +19,32 @@
     {% else %}à traiter par l'ADV ({{ review.triage.reasons | join(", ") }}){% endif %}</div>
   {% endif %}
 </div>
+
+<div class="row g-3">
+{% if has_document %}
+{# --- Document original, à côté de la lecture : l'ADV compare d'un coup d'œil ---------- #}
+<div class="col-xl-5">
+  <div class="card" style="position: sticky; top: 1rem;">
+    <div class="card-header">
+      <h3 class="card-title"><i class="ti ti-file-search me-2"></i>Document reçu</h3>
+      <div class="card-actions">
+        <a href="/commandes/{{ review.id }}/document" target="_blank" class="btn btn-sm btn-outline-secondary">
+          Ouvrir en grand</a>
+      </div>
+    </div>
+    {% if document_kind in ["pdf", "eml", "txt", "md"] %}
+    <iframe src="/commandes/{{ review.id }}/document" title="Document reçu"
+            style="width: 100%; height: 80vh; border: 0;"></iframe>
+    {% else %}
+    <div class="card-body text-secondary">Ce format ({{ document_kind }}) ne s'affiche pas dans
+      la page : <a href="/commandes/{{ review.id }}/document">télécharger le document</a>.</div>
+    {% endif %}
+  </div>
+</div>
+<div class="col-xl-7">
+{% else %}
+<div class="col-12">
+{% endif %}
 
 {# --- Anomalies ----------------------------------------------------------------------- #}
 {% if check.anomalies %}
@@ -135,20 +162,48 @@
   <div class="card-header"><h3 class="card-title">
     <i class="ti ti-mail-forward me-2"></i>Réponse au client</h3></div>
   <div class="card-body">
-    {% if review.reply %}
-    <div class="mb-3">
-      <label class="form-label">Objet</label>
-      <input class="form-control" value="{{ review.reply.subject }}">
-    </div>
-    <div class="mb-2">
-      <label class="form-label">Message</label>
-      <textarea class="form-control" rows="9">{{ review.reply.body }}</textarea>
-    </div>
-    <div class="form-hint mb-3">Brouillon préparé par l'assistant (outils utilisés :
-      {{ review.reply.tools_used | join(", ") or "aucun" }}). Rien n'a été envoyé : relisez,
-      modifiez, puis copiez-le dans votre messagerie.</div>
+    {% if review.reply and review.reply.sent_to %}
+    {# Déjà envoyée : on montre ce qui est parti, en lecture seule. #}
+    <div class="alert alert-success">✅ Envoyée à <strong>{{ review.reply.sent_to }}</strong>
+      le {{ review.reply.sent_at.strftime("%d/%m/%Y à %H:%M") }}.</div>
+    <div class="mb-3"><label class="form-label">Objet</label>
+      <input class="form-control" value="{{ review.reply.subject }}" disabled></div>
+    <div class="mb-3"><label class="form-label">Message</label>
+      <textarea class="form-control" rows="9" disabled>{{ review.reply.body }}</textarea></div>
+    {% elif review.reply %}
+    <form method="post" action="/commandes/{{ review.id }}/envoyer"
+          onsubmit="return confirm('Envoyer ce mail au client ?')">
+      <input type="hidden" name="version" value="{{ review.version }}">
+      <div class="mb-3">
+        <label class="form-label">Destinataire</label>
+        <input name="destinataire" type="email" class="form-control" required
+               value="{{ review.customer_email or '' }}" placeholder="adresse du client">
+        {% if not review.customer_email %}<div class="form-hint">Commande reçue sans mail :
+          tapez l'adresse du client.</div>{% endif %}
+      </div>
+      <div class="mb-3">
+        <label class="form-label">Objet</label>
+        <input name="objet" class="form-control" required value="{{ review.reply.subject }}">
+      </div>
+      <div class="mb-2">
+        <label class="form-label">Message</label>
+        <textarea name="message" class="form-control" rows="9" required>{{ review.reply.body }}</textarea>
+      </div>
+      <div class="form-hint mb-3">Brouillon préparé par l'assistant (outils utilisés :
+        {{ review.reply.tools_used | join(", ") or "aucun" }}). Rien n'a été envoyé : relisez et
+        modifiez si besoin.</div>
+      {% if mail_sender %}
+      <button type="submit" class="btn btn-success mb-3">
+        <i class="ti ti-send me-1"></i> Envoyer au client</button>
+      <span class="form-hint ms-2">depuis {{ mail_sender }}{% if review.mail_message_id %}, dans le
+        même fil que sa commande{% endif %}.</span>
+      {% else %}
+      <div class="form-hint mb-3">Envoi non configuré (boîte Gmail dans .env) : copiez le texte
+        dans votre messagerie.</div>
+      {% endif %}
+    </form>
     {% endif %}
-    {% if can_prepare_reply %}
+    {% if can_prepare_reply and not (review.reply and review.reply.sent_to) %}
     <form method="post" action="/commandes/{{ review.id }}/reponse" class="d-flex align-items-center gap-3">
       <input type="hidden" name="version" value="{{ review.version }}">
       <button type="submit" class="btn btn-primary">
@@ -159,6 +214,16 @@
     {% endif %}
   </div>
 </div>
+{% endif %}
+
+{# --- Suppression ----------------------------------------------------------------------- #}
+{% if not review.decided %}
+<form method="post" action="/commandes/{{ review.id }}/supprimer" class="mb-3 text-end"
+      onsubmit="return confirm('Supprimer cette commande de la liste ?')">
+  <input type="hidden" name="version" value="{{ review.version }}">
+  <button type="submit" class="btn btn-ghost-danger"><i class="ti ti-trash me-1"></i>
+    Supprimer cette commande</button>
+</form>
 {% endif %}
 
 {# --- Journal --------------------------------------------------------------------------- #}
@@ -176,5 +241,7 @@
       </tbody>
     </table>
   </div>
+</div>
+</div>
 </div>
 {% endblock %}

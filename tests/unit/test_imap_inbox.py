@@ -40,10 +40,17 @@ class FakeImap:
 
     def uid(self, command: str, *args: str) -> tuple[str, list[Any]]:
         if command == "SEARCH":
+            labelled = {uid for uids in self.folders.values() for uid in uids}
+            if args and args[0] == "X-GM-RAW":  # recherche Gmail : sans nos libellés
+                return "OK", [" ".join(u for u in self.mails if u not in labelled).encode()]
             return "OK", [" ".join(self.mails).encode()]
         if command == "FETCH":
             uid = args[0]
             return "OK", [(f"{uid} (UID {uid} RFC822 {{1}}".encode(), self.mails[uid]), b")"]
+        if command == "COPY":  # Gmail : ajoute un libellé, le mail reste dans la boîte
+            uid, folder = args
+            self.folders[folder].append(uid)
+            return "OK", [b""]
         if command == "MOVE":
             uid, folder = args
             self.folders[folder].append(uid)
@@ -60,12 +67,15 @@ def raw_mail(tmp_path: Path, name: str, **kwargs: Any) -> bytes:
     return write_mail(tmp_path / "eml", name, **kwargs).read_bytes()
 
 
-def gmail(server: FakeImap, tmp_path: Path, password: str = "app-password") -> ImapInbox:
+def gmail(
+    server: FakeImap, tmp_path: Path, password: str = "app-password", *, keep: bool = True
+) -> ImapInbox:
     return ImapInbox(
         host="imap.gmail.com",
         user="commandes.demo@gmail.com",
         password=password,
         work_dir=tmp_path / "work",
+        keep_in_inbox=keep,
         connect=lambda host: server,  # type: ignore[arg-type,return-value]
     )
 
@@ -81,16 +91,28 @@ def test_mails_are_read_with_their_attachments(tmp_path: Path) -> None:
     assert server.logged_out  # rien ne reste connecté
 
 
-def test_a_processed_mail_is_moved_out_of_the_inbox(tmp_path: Path) -> None:
+def test_a_processed_mail_stays_in_the_inbox_with_a_label(tmp_path: Path) -> None:
     server = FakeImap({"7": raw_mail(tmp_path, "g2", attachments={"bc.pdf": b"%PDF"})})
     inbox = gmail(server, tmp_path)
     _, service = setup(tmp_path, Reader())
 
     report = collect_module.collect_mail(inbox, service)
+    again = collect_module.collect_mail(inbox, service)
 
     assert len(report.orders) == 1
+    assert server.folders[DONE_FOLDER] == ["7"]  # libellé ajouté
+    assert "7" in server.mails  # toujours dans la boîte de réception : rien n'est supprimé
+    assert again.orders == []  # le relevé suivant ne le reprend pas
+
+
+def test_the_move_mode_takes_the_mail_out_of_the_inbox(tmp_path: Path) -> None:
+    server = FakeImap({"7": raw_mail(tmp_path, "g3", attachments={"bc.pdf": b"%PDF"})})
+    _, service = setup(tmp_path, Reader())
+
+    collect_module.collect_mail(gmail(server, tmp_path, keep=False), service)
+
+    assert server.mails == {}
     assert server.folders[DONE_FOLDER] == ["7"]
-    assert server.mails == {}  # plus rien à relire
 
 
 def test_a_wrong_password_gives_a_clear_message(tmp_path: Path) -> None:
