@@ -8,7 +8,7 @@ import pytest
 from app.adapters.erp.fake import FakeERP
 from app.adapters.mail.folder import FolderInbox
 from app.adapters.persistence.sqlite_reviews import SqliteReviewRepository
-from app.application.collect_mail import collect_mail, is_order_mail
+from app.application.collect_mail import MailAttempts, collect_mail, is_order_mail
 from app.application.extract_order import ExtractionOutcome
 from app.application.review_order import ReviewService
 from app.domain.errors import ExtractionError, LLMError
@@ -42,7 +42,7 @@ class Reader:
         self.read: list[str] = []
         self.error = error
 
-    def __call__(self, path: Path) -> ExtractionOutcome:
+    def __call__(self, path: Path, note: str = "") -> ExtractionOutcome:
         if self.error:
             raise self.error
         self.read.append(path.name)
@@ -179,3 +179,30 @@ def test_ignored_mails_stay_in_the_inbox_and_are_not_read(tmp_path: Path) -> Non
     assert reader.read == []  # le LLM n'a rien lu
     assert google.is_file()  # toujours dans la boîte
     assert "1 mail(s) ignoré(s)" in report.summary
+
+
+def test_a_mail_is_given_up_after_three_llm_failures(tmp_path: Path) -> None:
+    # Audit E4 : avant, un mail en échec était relu par le LLM à chaque relevé, sans fin.
+    inbox, service = setup(tmp_path, Reader(LLMError("Ollama n'a pas répondu à temps")))
+    write_mail(tmp_path / "inbox", "m9", attachments={"bc.pdf": b"%PDF"})
+    attempts = MailAttempts(tmp_path / "attempts.json")
+
+    first = collect_mail(inbox, service, attempts=attempts)
+    second = collect_mail(inbox, service, attempts=attempts)
+    assert "essai 1/3" in first.failed[0]
+    assert "essai 2/3" in second.failed[0]
+    assert (tmp_path / "inbox" / "m9.eml").is_file()  # encore dans la boîte
+
+    third = collect_mail(inbox, service, attempts=attempts)
+
+    assert "après 3 essais" in third.failed[0]
+    reason = (tmp_path / "inbox" / "erreurs" / "m9.txt").read_text(encoding="utf-8")
+    assert "après 3 essais" in reason
+    assert collect_mail(inbox, service, attempts=attempts).failed == []  # plus relu
+
+
+def test_the_attempt_count_survives_a_restart(tmp_path: Path) -> None:
+    path = tmp_path / "attempts.json"
+    MailAttempts(path).failed("<m@x>")
+
+    assert MailAttempts(path).failed("<m@x>") == 2

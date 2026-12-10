@@ -2,13 +2,11 @@
 
 from pathlib import Path
 
-import pytest
-
 from app.adapters.extraction.order_document import OrderDocumentExtractor
 from app.adapters.extraction.pdf_text import _clean
 from app.ports.extraction import ExtractedDocument, ExtractedPage
 
-pytest.importorskip("pypdfium2")
+# pypdfium2 est une dépendance principale : ces tests tournent aussi en CI (audit T1).
 
 ORDERS = Path(__file__).resolve().parents[1] / "fixtures" / "orders"
 
@@ -61,3 +59,14 @@ def test_other_formats_go_to_docling() -> None:
 def test_a_hyphen_cut_at_the_end_of_a_line_is_restored() -> None:
     assert _clean("ARC" + chr(0xFFFE) + "904 Bloc de glace") == "ARC-904 Bloc de glace"
     assert _clean("dé" + chr(0xAD) + "gustation") == "dégustation"
+
+
+def test_a_text_file_is_read_as_is_without_docling(tmp_path: Path) -> None:
+    docling = FakeExtractor("ne doit pas servir")
+    order = tmp_path / "commande.txt"
+    order.write_text("Commande : 10 x P006 à 1,85 €", encoding="utf-8")
+
+    document = OrderDocumentExtractor(docling).extract(order)
+
+    assert docling.calls == []
+    assert "P006" in document.markdown

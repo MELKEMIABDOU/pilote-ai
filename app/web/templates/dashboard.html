@@ -89,4 +89,22 @@
     </div></div>
   </div>
 </div>
+
+<div class="card mt-3" id="corrected-fields">
+  <div class="card-body">
+    <div class="subheader mb-2">Champs corrigés par l'ADV (qualité de la lecture en vrai)</div>
+    {% if stats.corrected_fields %}
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Champ</th><th class="text-end">Commandes corrigées</th><th class="text-end">Part</th></tr></thead>
+      <tbody>
+      {% for label, count, share in stats.corrected_fields %}
+        <tr><td>{{ label }}</td><td class="text-end">{{ count }}</td>
+            <td class="text-end">{{ (share * 100) | round(0) | int }} %</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    <div class="text-secondary small mt-2">Un champ souvent corrigé = à améliorer en priorité (consigne du modèle, catalogue, fichier clients).</div>
+    {% else %}<div class="text-secondary">Aucune correction pour l'instant.</div>{% endif %}
+  </div>
+</div>
 {% endblock %}

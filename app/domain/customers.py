@@ -35,16 +35,34 @@ def find_customer(
 ) -> CustomerProfile | None:
     """Le profil du client de la commande : par code client, sinon par nom.
 
-    Le nom est comparé sans accents ni majuscules, et peut être plus long sur la commande :
-    « Épicerie du Quartier (Client Pro) » correspond au profil « Épicerie du Quartier ».
+    Par nom (sans accents ni majuscules), le nom de la commande doit être ÉGAL au nom du
+    profil, ou COMMENCER par lui suivi d'une ponctuation ou d'un espace : « Épicerie du
+    Quartier (Client Pro) » → profil « Épicerie du Quartier ». Un profil « Épicerie » ne
+    correspond donc plus à toutes les épiceries (audit E2).
+
+    Plusieurs profils possibles : le nom le plus long gagne (le plus précis). Égalité entre
+    deux profils : client ambigu → None (« client inconnu » : l'ADV vérifie).
     """
     profiles = list(profiles)
     if order.customer_code:
         for profile in profiles:
             if _simple(profile.code) == _simple(order.customer_code):
                 return profile
-    if order.customer_name:
-        for profile in profiles:
-            if _simple(profile.name) in _simple(order.customer_name):
-                return profile
-    return None
+    if not order.customer_name:
+        return None
+    name = _simple(order.customer_name)
+    candidates = [p for p in profiles if _same_customer_name(_simple(p.name), name)]
+    if not candidates:
+        return None
+    longest = max(len(_simple(p.name)) for p in candidates)
+    best = [p for p in candidates if len(_simple(p.name)) == longest]
+    return best[0] if len(best) == 1 else None
+
+
+def _same_customer_name(profile_name: str, order_name: str) -> bool:
+    if not profile_name:
+        return False
+    if order_name == profile_name:
+        return True
+    # « épicerie du quartier (client pro) » commence par « épicerie du quartier » + « ( ».
+    return order_name.startswith(profile_name) and not order_name[len(profile_name)].isalnum()

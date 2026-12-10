@@ -89,8 +89,8 @@
       <div class="row g-3">
       {% for name, label in header_fields[:5] %}
         <div class="col-md">
-          <label class="form-label">{{ label }}</label>
-          <input name="f:{{ name }}" class="form-control" value="{{ review.order[name] | plain }}">
+          <label class="form-label" for="f-{{ name }}">{{ label }}</label>
+          <input id="f-{{ name }}" name="f:{{ name }}" class="form-control" value="{{ review.order[name] | plain }}">
         </div>
       {% endfor %}
       </div>
@@ -100,12 +100,16 @@
         <thead><tr><th>#</th><th>Réf.</th><th>Désignation</th><th>Qté</th><th>PU HT</th>
                    <th>TVA %</th><th>Total HT écrit</th><th class="text-end">Total HT calculé</th></tr></thead>
         <tbody>
+        {% set filled = review.filled_sources %}
         {% for line in review.order.lines %}
           <tr class="{{ 'line-blocked' if line.line_number in check.blocked_line_numbers }}">
             <td>{{ line.line_number }}</td>
             {% for name in line_fields %}
             <td><input name="f:lines[{{ line.line_number }}].{{ name }}" class="form-control form-control-sm"
-                       value="{{ line[name] | plain }}" aria-label="ligne {{ line.line_number }} {{ name }}"></td>
+                       value="{{ line[name] | plain }}" aria-label="ligne {{ line.line_number }} {{ name }}">
+              {% set source = filled.get('lines[%d].%s' % (line.line_number, name)) %}
+              {% if source %}<span class="badge bg-azure-lt mt-1 filled-from" title="Absent du document : rempli depuis le {{ source }}">du {{ source }}</span>{% endif %}
+            </td>
             {% endfor %}
             <td class="text-end">{{ line.computed_total | eur }}</td>
           </tr>
@@ -117,8 +121,8 @@
       <div class="row g-3">
       {% for name, label in header_fields[5:] %}
         <div class="col-md-3">
-          <label class="form-label">{{ label }}</label>
-          <input name="f:{{ name }}" class="form-control" value="{{ review.order[name] | plain }}">
+          <label class="form-label" for="f-{{ name }}">{{ label }}</label>
+          <input id="f-{{ name }}" name="f:{{ name }}" class="form-control" value="{{ review.order[name] | plain }}">
         </div>
       {% endfor %}
         <div class="col-md-3">
@@ -166,28 +170,28 @@
     {# Déjà envoyée : on montre ce qui est parti, en lecture seule. #}
     <div class="alert alert-success">✅ Envoyée à <strong>{{ review.reply.sent_to }}</strong>
       le {{ review.reply.sent_at.strftime("%d/%m/%Y à %H:%M") }}.</div>
-    <div class="mb-3"><label class="form-label">Objet</label>
-      <input class="form-control" value="{{ review.reply.subject }}" disabled></div>
-    <div class="mb-3"><label class="form-label">Message</label>
-      <textarea class="form-control" rows="9" disabled>{{ review.reply.body }}</textarea></div>
+    <div class="mb-3"><label class="form-label" for="sent-subject">Objet</label>
+      <input id="sent-subject" class="form-control" value="{{ review.reply.subject }}" disabled></div>
+    <div class="mb-3"><label class="form-label" for="sent-body">Message</label>
+      <textarea id="sent-body" class="form-control" rows="9" disabled>{{ review.reply.body }}</textarea></div>
     {% elif review.reply %}
     <form method="post" action="/commandes/{{ review.id }}/envoyer"
           onsubmit="return confirm('Envoyer ce mail au client ?')">
       <input type="hidden" name="version" value="{{ review.version }}">
       <div class="mb-3">
-        <label class="form-label">Destinataire</label>
-        <input name="destinataire" type="email" class="form-control" required
+        <label class="form-label" for="reply-to">Destinataire</label>
+        <input id="reply-to" name="destinataire" type="email" class="form-control" required
                value="{{ review.customer_email or '' }}" placeholder="adresse du client">
         {% if not review.customer_email %}<div class="form-hint">Commande reçue sans mail :
           tapez l'adresse du client.</div>{% endif %}
       </div>
       <div class="mb-3">
-        <label class="form-label">Objet</label>
-        <input name="objet" class="form-control" required value="{{ review.reply.subject }}">
+        <label class="form-label" for="reply-subject">Objet</label>
+        <input id="reply-subject" name="objet" class="form-control" required value="{{ review.reply.subject }}">
       </div>
       <div class="mb-2">
-        <label class="form-label">Message</label>
-        <textarea name="message" class="form-control" rows="9" required>{{ review.reply.body }}</textarea>
+        <label class="form-label" for="reply-body">Message</label>
+        <textarea id="reply-body" name="message" class="form-control" rows="9" required>{{ review.reply.body }}</textarea>
       </div>
       <div class="form-hint mb-3">Brouillon préparé par l'assistant (outils utilisés :
         {{ review.reply.tools_used | join(", ") or "aucun" }}). Rien n'a été envoyé : relisez et

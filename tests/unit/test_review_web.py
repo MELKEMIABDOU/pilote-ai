@@ -36,7 +36,7 @@ WRONG = make_order(
 @pytest.fixture
 def client(tmp_path: Path) -> Iterator[TestClient]:
     service = ReviewService(
-        read=lambda path: outcome_for(WRONG),
+        read=lambda path, note="": outcome_for(WRONG),
         repository=SqliteReviewRepository(tmp_path / "reviews.db"),
         erp=FakeERP(tmp_path / "erp.db"),
     )

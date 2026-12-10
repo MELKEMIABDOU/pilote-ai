@@ -20,6 +20,12 @@ class IncomingMail:
     subject: str
     documents: tuple[MailDocument, ...]
     ref: str = ""  # référence propre à la boîte (fichier, n° IMAP…), pour mark_done/failed
+    # Texte du mail quand la commande est EN PIÈCE JOINTE (remarque, date de livraison…) ;
+    # vide quand c'est le texte du mail lui-même qui est lu comme commande.
+    note: str = ""
+    # Pièces jointes NON lues (format inconnu, trop grosse) : « nom (raison) », à montrer à
+    # l'ADV. Les images de signature (logo…) n'y sont pas : ce n'est que du bruit.
+    skipped: tuple[str, ...] = ()
 
 
 class Inbox(Protocol):

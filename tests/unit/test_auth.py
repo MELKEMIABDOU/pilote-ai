@@ -13,7 +13,7 @@ from app.application.review_order import ReviewService
 from app.config import Settings
 from app.domain.errors import CopiloteError
 from app.main import create_app
-from app.web.auth import COOKIE, Sessions
+from app.web.auth import COOKIE, LoginLimiter, Sessions
 from tests.fixtures.orders import make_order
 from tests.unit.test_review_service import outcome_for
 
@@ -123,3 +123,48 @@ def test_the_cookie_is_http_only(tmp_path: Path) -> None:
         assert COOKIE in header
         assert "httponly" in header
         assert "samesite=lax" in header
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_five_failures_block_the_login_for_fifteen_minutes() -> None:
+    # Audit S2 : avant, aucun frein à l'essai de mots de passe.
+    clock = FakeClock()
+    limiter = LoginLimiter(max_failures=5, window_seconds=900, clock=clock)
+    for _ in range(5):
+        assert limiter.wait_seconds("sarah|1.2.3.4") == 0
+        limiter.failure("sarah|1.2.3.4")
+
+    assert limiter.wait_seconds("sarah|1.2.3.4") > 0  # bloqué
+    assert limiter.wait_seconds("karim|1.2.3.4") == 0  # les autres comptes ne sont pas gênés
+    clock.now += 901
+    assert limiter.wait_seconds("sarah|1.2.3.4") == 0  # débloqué après 15 min
+
+
+def test_a_successful_login_resets_the_counter() -> None:
+    limiter = LoginLimiter(max_failures=2, clock=FakeClock())
+    limiter.failure("sarah|ip")
+
+    limiter.success("sarah|ip")
+    limiter.failure("sarah|ip")
+
+    assert limiter.wait_seconds("sarah|ip") == 0
+
+
+def test_the_login_page_blocks_after_five_wrong_passwords(tmp_path: Path) -> None:
+    with app_client(tmp_path) as client:
+        for _ in range(5):
+            login(client, password="faux-mot-de-passe")
+
+        page = client.post(
+            "/connexion", data={"identifiant": "sarah", "mot_de_passe": PASSWORD}
+        ).text
+
+        assert "trop d’essais" in page  # même le BON mot de passe est refusé pendant 15 min
+        assert client.get("/", follow_redirects=False).status_code == 303

@@ -26,7 +26,7 @@ from app.domain.grouping import group_anomalies
 from app.domain.models import Severity
 from app.domain.review import OrderReview, Stage, Status
 from app.domain.rules import format_eur, format_rate
-from app.web.auth import COOKIE, Sessions, current_user
+from app.web.auth import COOKIE, LoginLimiter, Sessions, current_user
 from app.web.document_view import read_mail, safe_document
 
 router = APIRouter(tags=["revue ADV"])
@@ -36,6 +36,13 @@ templates.env.filters["rate"] = lambda v: "—" if v is None else format_rate(v)
 templates.env.filters["plain"] = lambda v: "" if v is None else str(v)
 
 ACCEPTED = ORDER_FILE_SUFFIXES
+# Images que le navigateur sait afficher (pas le TIFF, ni le BMP partout : téléchargés).
+_IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 HEADER_FIELDS = (
     ("customer_name", "Client"),
@@ -78,12 +85,21 @@ def login(
 ) -> Response:
     users: JsonUserStore = request.app.state.users
     sessions: Sessions = request.app.state.sessions
+    limiter: LoginLimiter = request.app.state.login_limiter
+    key = f"{identifiant.strip().lower()}|{request.client.host if request.client else '?'}"
+    if wait := limiter.wait_seconds(key):
+        minutes = max(1, wait // 60)
+        return RedirectResponse(
+            f"/connexion?erreur={quote(f'trop d’essais : réessayez dans {minutes} min')}", 303
+        )
     user = users.authenticate(identifiant, mot_de_passe)
     if user is None:
+        limiter.failure(key)
         # Même message dans les deux cas : on ne dit pas si l'identifiant existe.
         return RedirectResponse(
             f"/connexion?erreur={quote('identifiant ou mot de passe incorrect')}", 303
         )
+    limiter.success(key)
     response = RedirectResponse("/", status_code=303)
     response.set_cookie(
         COOKIE, sessions.create(user.username), httponly=True, samesite="lax", max_age=12 * 3600
@@ -151,6 +167,20 @@ def upload(request: Request, document: Annotated[UploadFile, File()]) -> Respons
     return _back(review.id)
 
 
+@router.get("/sante", response_class=HTMLResponse)
+def health_page(request: Request) -> Response:
+    """État du copilote : IA, boîte mail, relevés, alertes."""
+    return templates.TemplateResponse(
+        request,
+        "health.html",
+        {
+            "snapshot": request.app.state.health.snapshot(),
+            "alert_email": request.app.state.alert_email,
+            "alert_after": request.app.state.alert_after_minutes,
+        },
+    )
+
+
 @router.get("/tableau-de-bord", response_class=HTMLResponse)
 def dashboard(request: Request) -> Response:
     stats = _service(request).dashboard(
@@ -166,12 +196,17 @@ def dashboard(request: Request) -> Response:
 @router.post("/boite")
 def collect(request: Request) -> Response:
     """Relève la boîte mail : chaque mail devient une ou plusieurs commandes à revoir."""
-    report = collect_mail(
-        request.app.state.inbox,
-        _service(request),
-        allowed_senders=request.app.state.allowed_senders,
+    report = request.app.state.health.run_collect(
+        lambda: collect_mail(
+            request.app.state.inbox,
+            _service(request),
+            allowed_senders=request.app.state.allowed_senders,
+            attempts=request.app.state.mail_attempts,
+        )
     )
-    message = report.summary + "".join(f" — {failure}" for failure in report.failed)
+    message = report.summary + "".join(
+        f" — {problem}" for problem in (*report.skipped, *report.failed)
+    )
     return RedirectResponse(f"/?info={quote(message)}", status_code=303)
 
 
@@ -208,6 +243,10 @@ def document(request: Request, review_id: str) -> Response:
         return templates.TemplateResponse(request, "mail_view.html", {"mail": read_mail(path)})
     if suffix in {".txt", ".md"}:
         return FileResponse(path, media_type="text/plain; charset=utf-8")
+    if suffix in _IMAGE_TYPES:  # photo ou scan du bon : affichée à côté de la lecture
+        return FileResponse(
+            path, media_type=_IMAGE_TYPES[suffix], content_disposition_type="inline"
+        )
     # Excel, Word, HTML : téléchargement (un HTML reçu n'est jamais exécuté dans la page).
     return FileResponse(path, filename=review.source.split(" — ")[0])
 

@@ -13,11 +13,15 @@ from typing import Any
 import httpx
 
 from app.domain.errors import LLMError
+from app.ports.llm import LlmStatus
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_MODEL = "qwen3:8b"
 DEFAULT_URL = "http://127.0.0.1:11434"
+# Durée pendant laquelle Ollama garde le modèle chargé après un appel (« 0 » = le libérer
+# tout de suite, pour rendre la mémoire de la carte graphique).
+DEFAULT_KEEP_ALIVE = "30m"
 # Contexte (prompt + réponse) en tokens. 8192 tient avec qwen3:8b dans 8 Go de VRAM ; au-delà,
 # une partie du modèle passe sur le CPU et tout ralentit. Ollama TRONQUE en silence un prompt
 # trop long : le cas d'usage limite donc la taille du document envoyé.
@@ -33,6 +37,8 @@ class OllamaLLM:
         timeout_seconds: float = 300.0,
         context_tokens: int = DEFAULT_CONTEXT_TOKENS,
         gpu_layers: int | None = None,
+        keep_alive: str = DEFAULT_KEEP_ALIVE,
+        threads: int | None = None,
         transport: httpx.BaseTransport | None = None,  # injectable pour les tests
     ) -> None:
         """``gpu_layers`` : nombre de couches du modèle sur la carte graphique (``None`` =
@@ -44,6 +50,8 @@ class OllamaLLM:
         self._base_url = base_url
         self._context_tokens = context_tokens
         self._gpu_layers = gpu_layers
+        self._keep_alive = keep_alive
+        self._threads = threads
         self._client = httpx.Client(base_url=base_url, timeout=timeout_seconds, transport=transport)
 
     @property
@@ -54,9 +62,17 @@ class OllamaLLM:
         options: dict[str, Any] = {"temperature": 0, "num_ctx": self._context_tokens}
         if self._gpu_layers is not None:
             options["num_gpu"] = self._gpu_layers
+        if self._threads is not None:
+            # Les couches qui ne tiennent pas sur la carte graphique tournent sur le CPU, par
+            # défaut sur TOUS les cœurs : CPU + GPU à fond en même temps = trop de puissance
+            # pour un portable (vu : arrêt brutal pendant l'assistant).
+            options["num_thread"] = self._threads
         body = {
             "model": self._model,
             "stream": False,
+            # Garder le modèle en mémoire entre deux commandes : sinon Ollama le décharge après
+            # 5 min et chaque relevé repaie le chargement (plusieurs secondes).
+            "keep_alive": self._keep_alive,
             "format": schema,
             # Extraction = recopier, pas raisonner : le mode « réflexion » de qwen3 ne ferait
             # que ralentir (des centaines de tokens de raisonnement avant la réponse).
@@ -108,6 +124,21 @@ class OllamaLLM:
         if not isinstance(data, dict):
             raise LLMError("la réponse d'Ollama n'est pas un objet JSON")
         return data
+
+    def status(self) -> LlmStatus:
+        """Ollama répond-il, et le modèle configuré est-il installé ? (page « Santé »)"""
+        try:
+            installed = self._client.get("/api/tags", timeout=5).json().get("models", [])
+            running = self._client.get("/api/ps", timeout=5).json().get("models", [])
+        except (httpx.HTTPError, ValueError, AttributeError):
+            return LlmStatus(model=self._model, reachable=False, model_available=False)
+        names = {str(model.get("name", "")) for model in installed}
+        return LlmStatus(
+            model=self._model,
+            reachable=True,
+            model_available=self._model in names or f"{self._model}:latest" in names,
+            loaded=tuple(str(model.get("name", "")) for model in running),
+        )
 
     def close(self) -> None:
         self._client.close()

@@ -258,3 +258,12 @@ def test_the_agent_is_told_to_say_simply_that_we_do_not_sell_the_product() -> No
 
     assert "pas vendu par le magasin" in text
     assert "nous ne vendons pas ce produit" in text
+
+
+def test_a_pause_between_steps_lets_the_laptop_cool_down() -> None:
+    llm = ScriptedLLM(step("voir_commande"), step("rediger", subject="Objet", message="Bonjour"))
+    pauses: list[float] = []
+
+    ReplyAssistant(llm, pause_seconds=8, sleep=pauses.append)(tools_for())
+
+    assert pauses == [8]  # entre les 2 appels, pas avant le premier

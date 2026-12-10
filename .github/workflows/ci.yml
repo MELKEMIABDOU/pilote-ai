@@ -21,3 +21,7 @@ jobs:
         run: uv run mypy
       - name: Tests
         run: uv run pytest
+      - name: Navigateur pour les parcours clients
+        run: uv run playwright install --with-deps chromium
+      - name: Parcours clients (Playwright, faux LLM)
+        run: uv run pytest -m e2e

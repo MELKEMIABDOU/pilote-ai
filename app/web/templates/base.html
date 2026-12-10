@@ -32,6 +32,10 @@
             <a class="nav-link" href="/tableau-de-bord"><i class="ti ti-chart-bar me-2"></i>
               <span class="nav-link-title">Tableau de bord</span></a>
           </li>
+          <li class="nav-item {% block nav_health %}{% endblock %}">
+            <a class="nav-link" href="/sante"><i class="ti ti-heartbeat me-2"></i>
+              <span class="nav-link-title">Santé</span></a>
+          </li>
         </ul>
         <div class="mt-auto p-3 text-white-50 small">
           <div class="mb-2"><i class="ti ti-user me-1"></i> {{ request.state.user.display_name }}</div>
@@ -47,6 +51,14 @@
   <div class="page-wrapper">
     <div class="page-body">
       <div class="container-xl">
+        {% if request.state.user and request.app.state.health is defined %}
+          {% for problem in request.app.state.health.snapshot().problems %}
+          <div class="alert alert-danger health-problem" role="alert">
+            <i class="ti ti-alert-triangle me-1"></i> {{ problem.message }}
+            <a href="/sante" class="alert-link ms-1">Détails</a>
+          </div>
+          {% endfor %}
+        {% endif %}
         {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
         {% if info %}<div class="alert alert-info" role="status">{{ info }}</div>{% endif %}
         {% block content %}{% endblock %}

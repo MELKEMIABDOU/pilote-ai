@@ -22,8 +22,8 @@ class PdfTextExtractor:
         path = Path(source)
         try:
             import pypdfium2 as pdfium
-        except ImportError as exc:  # pragma: no cover - installé avec l'extra rag
-            raise MissingDependencyError("pypdfium2 manque : uv sync --extra rag") from exc
+        except ImportError as exc:  # pragma: no cover - dépendance principale
+            raise MissingDependencyError("pypdfium2 manque : uv sync") from exc
 
         try:
             pdf = pdfium.PdfDocument(path)

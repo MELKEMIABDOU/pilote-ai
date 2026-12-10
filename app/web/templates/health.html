@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Santé — Copilote ADV{% endblock %}
+{% block nav_health %}active{% endblock %}
+{% macro moment(value) -%}
+  {{ value.astimezone().strftime("%d/%m %H:%M") if value else "—" }}
+{%- endmacro %}
+{% block content %}
+<div class="page-header mb-3">
+  <h2 class="page-title">Santé du copilote</h2>
+  <div class="text-secondary">Vérifiée toutes les minutes. Une panne s'affiche aussi en rouge en haut de chaque page.</div>
+</div>
+
+{% if snapshot.ok %}
+<div class="alert alert-success" role="status" id="health-ok">
+  <i class="ti ti-circle-check me-1"></i> Tout fonctionne.
+</div>
+{% endif %}
+
+<div class="row row-cards">
+  <div class="col-md-6 col-lg-3">
+    <div class="card"><div class="card-body">
+      <div class="subheader">IA locale (Ollama)</div>
+      {% if snapshot.llm is none %}
+        <div class="h3 mb-1 text-secondary">pas encore vérifiée</div>
+      {% elif snapshot.llm.reachable and snapshot.llm.model_available %}
+        <div class="h3 mb-1 text-success">répond</div>
+      {% elif snapshot.llm.reachable %}
+        <div class="h3 mb-1 text-danger">modèle absent</div>
+      {% else %}
+        <div class="h3 mb-1 text-danger">ne répond pas</div>
+      {% endif %}
+      {% if snapshot.llm %}
+      <div class="text-secondary small">modèle : {{ snapshot.llm.model }}<br>
+        en mémoire : {{ snapshot.llm.loaded | join(", ") or "aucun (chargé à la prochaine commande)" }}</div>
+      {% endif %}
+    </div></div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card"><div class="card-body">
+      <div class="subheader">Relevé de la boîte mail</div>
+      <div class="h3 mb-1">{{ "toutes les %d min" % snapshot.poll_minutes if snapshot.poll_minutes else "bouton seulement" }}</div>
+      <div class="text-secondary small">dernier réussi : {{ moment(snapshot.last_success) }}<br>
+        {% if snapshot.running_since %}en cours depuis {{ moment(snapshot.running_since) }}{% else %}aucun en cours{% endif %}</div>
+    </div></div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card"><div class="card-body">
+      <div class="subheader">Mails à relire</div>
+      <div class="h3 mb-1">{{ snapshot.mails_waiting_retry }}</div>
+      <div class="text-secondary small">IA indisponible au relevé : relus automatiquement (3 essais).</div>
+    </div></div>
+  </div>
+  <div class="col-md-6 col-lg-3">
+    <div class="card"><div class="card-body">
+      <div class="subheader">Temps de lecture moyen</div>
+      <div class="h3 mb-1">{{ "%.0f s" % snapshot.average_read_seconds if snapshot.average_read_seconds is not none else "—" }}</div>
+      <div class="text-secondary small">sur les 20 derniers documents relevés</div>
+    </div></div>
+  </div>
+</div>
+
+<div class="card mt-3">
+  <div class="card-body">
+    <div class="subheader mb-2">Alertes par mail</div>
+    {% if alert_email %}
+      Un problème qui dure plus de {{ alert_after }} min est envoyé à <strong>{{ alert_email }}</strong>, puis un mail quand il est résolu.
+    {% else %}
+      Désactivées : mettre <code>COPILOTE_ALERT_EMAIL=...</code> dans <code>.env</code> (il faut aussi la boîte Gmail configurée).
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -47,6 +47,7 @@ class QwenEmbedder:
         batch_size: int = DEFAULT_BATCH_SIZE,
         max_length: int = DEFAULT_MAX_LENGTH,
         device: str | None = None,
+        threads: int | None = None,
         encoder: BatchEncoder | None = None,
     ) -> None:
         if batch_size < 1:
@@ -61,6 +62,7 @@ class QwenEmbedder:
         self._batch_size = batch_size
         self._max_length = max_length
         self._device = device
+        self._threads = threads
         self._encoder = encoder
         self._load_lock = threading.Lock()
 
@@ -117,6 +119,9 @@ class QwenEmbedder:
 
         started = time.perf_counter()
         device = self._device or ("cuda" if torch.cuda.is_available() else "cpu")
+        if device == "cpu" and self._threads is not None:
+            # Sinon PyTorch prend tous les cœurs, en même temps qu'Ollama.
+            torch.set_num_threads(self._threads)
         # Padding à gauche : le dernier token de chaque ligne est alors toujours un vrai token.
         tokenizer = load_pretrained(
             AutoTokenizer.from_pretrained, self._model_name, padding_side="left"

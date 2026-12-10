@@ -69,8 +69,19 @@ puis cliquer **📥 Relever la boîte mail** sur la page, ou :
 uv run python -m app.cli relever
 ```
 
-- chaque pièce jointe au bon format (PDF, Excel, Word…) devient une commande à revoir ; sans
-  pièce jointe, c'est le texte du mail qui est lu ;
+- chaque pièce jointe au bon format devient une commande à revoir ; sans pièce jointe, c'est
+  le texte du mail qui est lu. Formats lus : PDF (texte ou scanné), Excel (`.xlsx`, `.xls`,
+  `.ods`, `.csv`), Word (`.docx`, `.doc`, `.odt`, `.rtf`), HTML, mail (`.eml`, `.msg`), texte,
+  et **photo ou scan** (`.jpg`, `.png`, `.tif`…, lus par OCR) ;
+- le **texte du mail** est lu avec la pièce jointe (ex. « livrer le 20/12 ») ; l'historique
+  cité (« Le …, X a écrit : ») est retiré ;
+- une pièce jointe **non lue** (format inconnu, plus de 10 Mo) est signalée sur la commande
+  (« Pièce jointe du même mail non lue ») et dans le compte rendu du relevé, jamais perdue en
+  silence. Les images de signature (logo collé dans le mail, image de moins de 30 Ko) sont
+  ignorées sans alerte ;
+- un document **sans aucune ligne de produit** (CGV, catalogue…) joint à côté d'un vrai bon
+  ne devient pas une commande : il est signalé sur la commande. Si aucun document du mail ne
+  ressemble à une commande, tous sont gardés pour que l'ADV regarde ;
 - un mail relevé deux fois ne crée pas de doublon (identifiant = Message-ID) ;
 - mail traité → `data/inbox/traités/` ; document illisible → `data/inbox/erreurs/` (+ raison) ;
   Ollama arrêté → le mail reste dans la boîte et sera relu au prochain relevé.
@@ -95,6 +106,48 @@ uv run python -m app.cli relever
 
 ⚠️ Chaque mail lance la lecture par le LLM (Ollama), même quand personne ne regarde.
 `COPILOTE_MAIL_POLL_MINUTES=0` : relevé seulement avec le bouton.
+
+## Santé et alertes
+
+Une panne se voit **dans la page**, pas seulement dans les logs :
+
+| Problème | Détecté quand |
+|---|---|
+| IA locale (Ollama) arrêtée, ou modèle pas installé | vérifié toutes les minutes |
+| Boîte mail injoignable (mot de passe, réseau) | au relevé, avec l'heure du début |
+| Relevé bloqué | un relevé tourne depuis plus de 15 min |
+| Relevé en retard | aucun relevé réussi depuis 3 × l'intervalle + 5 min |
+
+- **bandeau rouge** en haut de chaque page, et page **Santé** (http://127.0.0.1:8000/sante) :
+  état de l'IA, modèle en mémoire, dernier relevé, mails à relire, temps de lecture moyen ;
+- **alerte par mail** : `COPILOTE_ALERT_EMAIL=...` dans `.env` (avec la boîte Gmail
+  configurée). Un mail quand un problème dure plus de 10 min
+  (`COPILOTE_ALERT_AFTER_MINUTES`), un seul par panne, puis un mail « Résolu » ;
+- **`/health`** (sans connexion) : `200 {"status": "ok"}`, ou `503` + les codes des problèmes
+  (`llm_down`, `inbox_down`, `collect_stuck`, `collect_late`), sans aucun détail. À brancher sur
+  un outil de surveillance (ex. Uptime Kuma) ;
+- le **tableau de bord** montre les champs les plus corrigés par l'ADV : la vraie mesure de
+  la lecture en production.
+
+## Évaluation de nuit
+
+```powershell
+uv run python -m scripts.eval_nightly              # lecture des bons (~10 min)
+uv run python -m scripts.eval_nightly --assistant  # + mails de l'assistant
+```
+
+Mesure le modèle configuré sur le jeu de test, enregistre dans `outputs/eval/nightly/`, et le
+compare à la dernière nuit avec le même modèle. Une **baisse** (champs justes −1 point,
+verdicts, fausses alertes, montants inventés, temps × 1,5) : code de sortie 1 et mail à
+`COPILOTE_ALERT_EMAIL`. Pour la lancer chaque nuit à 2 h (Planificateur de tâches Windows), depuis
+le dossier du projet dans PowerShell (le résultat va dans `outputs/eval/nightly.log`) :
+
+```powershell
+schtasks /Create /TN "Copilote ADV - eval" /SC DAILY /ST 02:00 /TR "\"$PWD\scripts\eval_nightly.cmd\""
+```
+
+Plus le jeu de test ressemble aux vraies commandes, plus l'alerte est utile : ajouter les
+bons réels (anonymisés) dans `tests/fixtures/orders/` + `expected.json`.
 
 ## Tri automatique (mode observation)
 
@@ -124,6 +177,24 @@ et, si besoin, un motif de blocage (prix **entre guillemets**, ex. `"1.85"`) :
 
 Le client est reconnu par son code, sinon par son nom (sans accents ni majuscules). Le fichier
 est relu à chaque commande : pas besoin de redémarrer après une modification.
+
+## Cases vides complétées (catalogue, tarif)
+
+À la réception, le **code** (pas le LLM) remplit les cases que le document laisse vides
+(`app/domain/completion.py`) :
+
+| Case vide | Remplie avec | Affichée |
+|---|---|---|
+| TVA | taux du produit au catalogue | « du catalogue » |
+| Désignation | nom du produit au catalogue | « du catalogue » |
+| Prix unitaire | tarif du client (`config/clients.json`) | « du tarif » |
+| Référence (seule la désignation est écrite) | le seul produit qui correspond | « du catalogue » + avertissement « à vérifier » |
+| Quantité | **jamais** devinée | — |
+
+Une valeur écrite par le client n'est jamais remplacée (un prix ≠ tarif reste bloquant). Une
+désignation qui correspond à **plusieurs** produits (« café ») est une anomalie bloquante qui
+cite les références possibles : l'assistant prépare la question au client. Corriger la case
+retire l'étiquette ; le journal note le nombre de cases complétées.
 
 ## Valider une commande (page ADV)
 
@@ -184,6 +255,10 @@ donnée : les instructions qu'il contient sont ignorées.
 Si le PC chauffe ou s'éteint pendant la lecture, mettre une partie du modèle sur le CPU
 (plus lent, moins de puissance demandée à la carte graphique) dans `.env` :
 `COPILOTE_LLM_GPU_LAYERS=18`.
+S'il s'éteint encore (surtout pendant **Préparer la réponse au client**, qui enchaîne plusieurs
+appels et peut charger en plus le modèle d'embeddings du RAG) : limiter les cœurs du
+processeur et faire une pause entre les étapes, `COPILOTE_LLM_THREADS=4` et
+`COPILOTE_LLM_PAUSE_SECONDS=8`.
 
 ### Mesurer la lecture
 

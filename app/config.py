@@ -28,6 +28,15 @@ class Settings(BaseSettings):
     # Couches du modèle sur la carte graphique (None = toutes). À baisser si le PC chauffe ou
     # s'éteint sous la charge : plus lent, mais le GPU tire moins de puissance.
     llm_gpu_layers: int | None = None
+    # Temps pendant lequel Ollama garde le modèle chargé entre deux commandes (« 0 » = libérer
+    # la carte graphique tout de suite).
+    llm_keep_alive: str = "30m"
+    # Cœurs du processeur utilisés par l'IA (Ollama, et le modèle d'embeddings du RAG).
+    # None = tous. Sur un portable qui chauffe ou s'éteint : 4 (moins de puissance demandée).
+    llm_threads: int | None = Field(default=None, ge=1)
+    # Repos (secondes) entre deux appels à l'IA d'une même tâche (étapes de l'assistant) :
+    # laisse le PC refroidir. 0 = pas de pause.
+    llm_pause_seconds: float = Field(default=0.0, ge=0)
 
     # Revue ADV (page web locale)
     review_db_path: Path = Path("data/reviews.db")
@@ -46,6 +55,11 @@ class Settings(BaseSettings):
     # Expéditeurs acceptés, séparés par des virgules (adresses ou domaines, ex.
     # « achats@epicerie.fr,@client.fr »). Vide = tous, sauf les mails automatiques.
     mail_allowed_senders: str = ""
+    # Santé : vérification de l'IA toutes les N secondes (0 = jamais) ; alerte par mail à
+    # cette adresse quand un problème dure plus de N minutes (vide = pas d'alerte).
+    health_check_seconds: int = Field(default=60, ge=0)
+    alert_email: str | None = None
+    alert_after_minutes: int = Field(default=10, ge=1)
 
     @property
     def allowed_senders(self) -> tuple[str, ...]:

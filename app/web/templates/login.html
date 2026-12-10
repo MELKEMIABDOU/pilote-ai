@@ -15,12 +15,12 @@
       {% else %}
       <form method="post" action="/connexion">
         <div class="mb-3">
-          <label class="form-label">Identifiant</label>
-          <input name="identifiant" class="form-control" autocomplete="username" required autofocus>
+          <label class="form-label" for="identifiant">Identifiant</label>
+          <input id="identifiant" name="identifiant" class="form-control" autocomplete="username" required autofocus>
         </div>
         <div class="mb-3">
-          <label class="form-label">Mot de passe</label>
-          <input name="mot_de_passe" type="password" class="form-control"
+          <label class="form-label" for="mot_de_passe">Mot de passe</label>
+          <input id="mot_de_passe" name="mot_de_passe" type="password" class="form-control"
                  autocomplete="current-password" required>
         </div>
         <button type="submit" class="btn btn-primary w-100">Se connecter</button>

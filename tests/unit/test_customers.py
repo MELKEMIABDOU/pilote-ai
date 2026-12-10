@@ -111,3 +111,34 @@ def test_lessive_fixture_matches_the_demo_tariff() -> None:
         p for p in JsonCustomerDirectory(Path("config/clients.json")).all() if p.code == "C-118"
     ]
     assert martin.prices["P019"] == Decimal(LESSIVE["unit_price"])
+
+
+def test_a_short_profile_name_no_longer_matches_every_customer() -> None:
+    # Audit E2 : avant, un profil « Épicerie » correspondait à toutes les épiceries.
+    short = CustomerProfile(code="C-1", name="Épicerie")
+    martin = CustomerProfile(code="C-2", name="Épicerie Martin")
+
+    assert find_customer([short], make_order(customer_name="Superette Épicerie Dupont")) is None
+    assert find_customer([short, martin], make_order(customer_name="Épicerie Martin")) == martin
+
+
+def test_the_most_precise_profile_wins() -> None:
+    martin = CustomerProfile(code="C-2", name="Épicerie Martin")
+    martin_fils = CustomerProfile(code="C-3", name="Épicerie Martin Fils")
+
+    order = make_order(customer_name="Épicerie Martin Fils (siège)")
+
+    assert find_customer([martin, martin_fils], order) == martin_fils
+
+
+def test_two_profiles_with_the_same_name_make_the_customer_ambiguous() -> None:
+    first = CustomerProfile(code="C-2", name="Épicerie Martin")
+    second = CustomerProfile(code="C-9", name="EPICERIE MARTIN")
+
+    assert find_customer([first, second], make_order(customer_name="Épicerie Martin")) is None
+
+
+def test_a_name_that_only_starts_like_a_profile_is_not_that_customer() -> None:
+    profile = CustomerProfile(code="C-2", name="Épicerie Mart")
+
+    assert find_customer([profile], make_order(customer_name="Épicerie Martin")) is None

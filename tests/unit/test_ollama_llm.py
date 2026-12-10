@@ -93,3 +93,35 @@ def test_ollama_stopping_mid_answer_gives_a_clear_error() -> None:
 
     with pytest.raises(LLMError, match="relancer Ollama"):
         llm_answering(handler).generate_json(system="sys", prompt="doc", schema=SCHEMA)
+
+
+def test_the_model_stays_loaded_between_two_orders() -> None:
+    sent: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        return chat_reply("{}")
+
+    llm_answering(handler).generate_json(system="sys", prompt="doc", schema=SCHEMA)
+    assert sent["keep_alive"] == "30m"
+
+    OllamaLLM("qwen3:8b", keep_alive="0", transport=httpx.MockTransport(handler)).generate_json(
+        system="sys", prompt="doc", schema=SCHEMA
+    )
+    assert sent["keep_alive"] == "0"
+
+
+def test_cpu_threads_can_be_limited() -> None:
+    sent: dict[str, Any] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.update(json.loads(request.content))
+        return chat_reply("{}")
+
+    llm_answering(handler).generate_json(system="sys", prompt="doc", schema=SCHEMA)
+    assert "num_thread" not in sent["options"]  # par défaut : Ollama choisit
+
+    OllamaLLM("qwen3:8b", threads=4, transport=httpx.MockTransport(handler)).generate_json(
+        system="sys", prompt="doc", schema=SCHEMA
+    )
+    assert sent["options"]["num_thread"] == 4

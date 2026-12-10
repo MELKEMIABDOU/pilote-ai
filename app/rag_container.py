@@ -47,7 +47,7 @@ class RagServices:
 
 def build_rag_services(settings: Settings | None = None) -> RagServices:
     settings = settings or get_settings()
-    embedder = QwenEmbedder(settings.embedding_model)
+    embedder = QwenEmbedder(settings.embedding_model, threads=settings.llm_threads)
     store = SqliteVecStore(
         settings.vector_store_path, dimension=embedder.dimension, model_name=embedder.model_name
     )

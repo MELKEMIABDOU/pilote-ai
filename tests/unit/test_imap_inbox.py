@@ -141,7 +141,9 @@ def test_two_collections_never_run_at_the_same_time(tmp_path: Path) -> None:
     finally:
         lock.release()
 
-    assert "déjà en cours" in report.failed[0]
+    assert report.busy
+    assert report.failed == []  # pas une erreur : un autre relevé travaille déjà
+    assert "déjà en cours" in report.summary
 
 
 def test_gmail_is_used_only_when_configured(tmp_path: Path) -> None:

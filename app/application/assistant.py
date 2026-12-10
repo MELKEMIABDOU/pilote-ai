@@ -16,6 +16,7 @@ Garde-fous :
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -70,9 +71,19 @@ def _schema(actions: list[str]) -> dict[str, Any]:
 
 
 class ReplyAssistant:
-    def __init__(self, llm: StructuredLLM, *, max_steps: int = 5) -> None:
+    def __init__(
+        self,
+        llm: StructuredLLM,
+        *,
+        max_steps: int = 5,
+        pause_seconds: float = 0.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        """``pause_seconds`` : repos entre deux appels au modèle (PC qui chauffe)."""
         self._llm = llm
         self._max_steps = max_steps
+        self._pause = pause_seconds
+        self._sleep = sleep
 
     def __call__(self, tools: dict[str, Tool]) -> CustomerReply:
         history: list[str] = []
@@ -87,6 +98,8 @@ class ReplyAssistant:
                 actions = list(tools)
             else:
                 actions = [*tools, FINAL]
+            if step and self._pause:
+                self._sleep(self._pause)
             answer = self._llm.generate_json(
                 system=SYSTEM_PROMPT,
                 prompt=self._prompt(tools, history, last_step),

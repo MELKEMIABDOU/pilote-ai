@@ -42,7 +42,29 @@ class DoclingExtractor:
     """Extrait un Markdown par page et des passages nettoyés, prêts pour le RAG."""
 
     SUPPORTED_EXTENSIONS = frozenset(
-        {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".html", ".htm", ".eml", ".msg"}
+        {
+            ".pdf",
+            ".doc",
+            ".docx",
+            ".odt",
+            ".rtf",
+            ".xls",
+            ".xlsx",
+            ".ods",
+            ".csv",
+            ".html",
+            ".htm",
+            ".eml",
+            ".msg",
+            # Photos et scans : Docling les lit par OCR.
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".tif",
+            ".tiff",
+            ".bmp",
+            ".webp",
+        }
     )
     EMAIL_EXTENSIONS = frozenset({".eml", ".msg"})
 

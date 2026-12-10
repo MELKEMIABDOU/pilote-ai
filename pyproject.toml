@@ -11,6 +11,7 @@ dependencies = [
     "mcp>=1.9",
     "pydantic>=2.7.0",
     "pydantic-settings>=2.3.0",
+    "pypdfium2>=4.0",
     "python-multipart>=0.0.34",
     "sqlalchemy>=2.0.0",
     "sqlite-vec>=0.1.6",
@@ -20,17 +21,18 @@ dependencies = [
 [project.optional-dependencies]
 rag = [
     "docling>=2.0.0",
-    "pypdfium2>=4.0",
     "transformers>=4.51.0",
 ]
 
 [dependency-groups]
 dev = [
     "httpx2>=2.16.2",
+    "hypothesis>=6.170.27",
     "mypy>=1.10.0",
     "pre-commit>=3.7.0",
     "pytest>=8.2.0",
     "pytest-asyncio>=0.23.0",
+    "pytest-playwright>=0.10.0",
     "reportlab>=4.0",
     "ruff>=0.4.0",
 ]
@@ -58,9 +60,20 @@ indent-style = "space"
 minversion = "8.0"
 testpaths = ["tests"]
 pythonpath = ["."]
-# Les tests d'intégration (vrai Docling, lents) sont exclus par défaut : `pytest -m integration`.
-addopts = "-v --strict-markers -m 'not integration'"
-markers = ["integration: tests lents qui utilisent les vraies dépendances (Docling...)"]
+# Exclus par défaut : les tests d'intégration (vrai Docling, lents) → `pytest -m integration`,
+# et les parcours dans un vrai navigateur (Playwright) → `pytest -m e2e`.
+addopts = "-v --strict-markers -m 'not integration and not e2e'"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    # Vient de la fixture `base_url` de pytest-base-url (installé avec pytest-playwright),
+    # pas de notre code ; nous ne l'utilisons pas. À retirer quand le paquet sera corrigé.
+    "ignore:Session-scoped fixtures defined as instance methods are deprecated:DeprecationWarning",
+    "ignore:Session-scoped fixtures defined as instance methods are deprecated",
+]
+markers = [
+    "integration: tests lents qui utilisent les vraies dépendances (Docling...)",
+    "e2e: parcours client dans un vrai navigateur (Playwright, faux LLM)",
+]
 
 [tool.mypy]
 python_version = "3.12"

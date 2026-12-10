@@ -7,6 +7,7 @@ affichée comme telle : (minutes de saisie manuelle par commande) × commandes e
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Iterable
 from datetime import date, timedelta
@@ -48,6 +49,9 @@ class Dashboard(BaseModel):
     sent: int
     estimated_minutes_saved: int
     observation: ObservationStats
+    # Pour chaque champ : part des commandes où l'ADV a dû le corriger (la vraie mesure de la
+    # lecture en production). (libellé, nombre de commandes, part), le plus corrigé d'abord.
+    corrected_fields: list[tuple[str, int, float]] = []
 
 
 def build_dashboard(
@@ -85,4 +89,41 @@ def build_dashboard(
         sent=sent,
         estimated_minutes_saved=sent * manual_minutes_per_order,
         observation=observation_stats(review for review, _, _ in rows),
+        corrected_fields=corrected_fields(review for review, _, _ in rows),
     )
+
+
+_FIELD_LABELS = {
+    "customer_name": "client",
+    "customer_code": "code client",
+    "document_number": "n° de commande",
+    "order_date": "date de commande",
+    "requested_delivery_date": "date de livraison",
+    "total_ht": "total HT",
+    "total_ttc": "total TTC",
+    "product_code": "référence",
+    "description": "désignation",
+    "quantity": "quantité",
+    "unit_price": "prix unitaire",
+    "vat_rate": "TVA",
+    "line_total": "total de ligne",
+}
+_LINE_PREFIX = re.compile(r"^lines\[\d+\]\.")
+
+
+def corrected_fields(reviews: Iterable[OrderReview]) -> list[tuple[str, int, float]]:
+    """Une commande compte une fois par champ, même si 10 lignes ont été corrigées."""
+    reviews = list(reviews)
+    counts: Counter[str] = Counter()
+    for review in reviews:
+        fields = {
+            _LINE_PREFIX.sub("", event.detail.split(" : ", 1)[0])
+            for event in review.events
+            if event.action == "correction"
+        }
+        counts.update(fields)
+    total = len(reviews) or 1
+    return [
+        (_FIELD_LABELS.get(name, name), count, round(count / total, 3))
+        for name, count in counts.most_common()
+    ]

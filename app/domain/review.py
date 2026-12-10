@@ -22,6 +22,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict
 
+from app.domain.completion import FilledValue
 from app.domain.errors import ReviewError
 from app.domain.models import Anomaly, PurchaseOrder, Severity
 from app.domain.parsing import parse_date, parse_decimal
@@ -113,6 +114,9 @@ class OrderReview(BaseModel):
     # Commande reçue par mail : à qui répondre, et dans quel fil (Message-ID d'origine).
     customer_email: str | None = None
     mail_message_id: str | None = None
+    # Valeurs absentes du document, remplies depuis le catalogue ou le tarif (affichées
+    # « du catalogue » / « du tarif »). Une correction de l'ADV sur le champ les retire.
+    filled: tuple[FilledValue, ...] = ()
     events: tuple[ReviewEvent, ...] = ()
     version: int = 1
 
@@ -154,6 +158,11 @@ class OrderReview(BaseModel):
         return OrderCheck(order=self.order, anomalies=self.extraction_anomalies + kept)
 
     @property
+    def filled_sources(self) -> dict[str, str]:
+        """Champ → d'où vient la valeur remplie (« catalogue », « tarif »), pour l'écran."""
+        return {value.field: value.source for value in self.filled}
+
+    @property
     def decided(self) -> bool:
         """L'ADV a validé la commande (elle est « validée » ou « envoyée »)."""
         return self.stage is not Stage.DRAFT
@@ -185,6 +194,7 @@ class OrderReview(BaseModel):
         return self._next(
             order=order,
             extraction_anomalies=tuple(a for a in self.extraction_anomalies if a.field != field),
+            filled=tuple(f for f in self.filled if f.field != field),
             event=ReviewEvent(
                 at=at, by=by, action="correction", detail=f"{field} : « {old} » → « {new} »"
             ),

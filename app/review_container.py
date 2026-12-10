@@ -32,12 +32,12 @@ class _LazyReader:
         self._settings = settings
         self._reader: OrderReader | None = None
 
-    def __call__(self, path: Path) -> ExtractionOutcome:
+    def __call__(self, path: Path, note: str = "") -> ExtractionOutcome:
         if self._reader is None:
             from app.order_container import OrderReader
 
             self._reader = OrderReader(self._settings)
-        return self._reader.read(path)
+        return self._reader.read(path, note)
 
 
 class _LazySearch:
@@ -59,20 +59,29 @@ class _LazySearch:
         return "\n\n".join(passages)
 
 
+def build_mail_sender(settings: Settings) -> SmtpMailSender | None:
+    """Envoi des mails (réponses aux clients, alertes) : avec la même boîte Gmail que la
+    réception, si elle est configurée."""
+    if not settings.imap_user or settings.imap_password is None:
+        return None
+    return SmtpMailSender(
+        host=settings.smtp_host,
+        user=settings.imap_user,
+        password=settings.imap_password.get_secret_value().replace(" ", ""),
+    )
+
+
 def build_review_service(settings: Settings) -> ReviewService:
     llm = OllamaLLM(
-        settings.llm_model, base_url=settings.ollama_url, gpu_layers=settings.llm_gpu_layers
+        settings.llm_model,
+        base_url=settings.ollama_url,
+        gpu_layers=settings.llm_gpu_layers,
+        keep_alive=settings.llm_keep_alive,
+        threads=settings.llm_threads,
     )
     # Le RAG n'est proposé à l'assistant que si des documents ont déjà été indexés.
     search = _LazySearch(settings) if settings.vector_store_path.is_file() else None
-    # Envoi des réponses : avec la même boîte Gmail que la réception, si elle est configurée.
-    sender = None
-    if settings.imap_user and settings.imap_password is not None:
-        sender = SmtpMailSender(
-            host=settings.smtp_host,
-            user=settings.imap_user,
-            password=settings.imap_password.get_secret_value().replace(" ", ""),
-        )
+    sender = build_mail_sender(settings)
     return ReviewService(
         read=_LazyReader(settings),
         repository=SqliteReviewRepository(settings.review_db_path),
@@ -80,7 +89,7 @@ def build_review_service(settings: Settings) -> ReviewService:
         customers=JsonCustomerDirectory(settings.customers_path),
         catalogue=JsonCatalogue(settings.catalogue_path),
         auto_max_total_ht=settings.auto_max_total_ht,
-        assistant=ReplyAssistant(llm),
+        assistant=ReplyAssistant(llm, pause_seconds=settings.llm_pause_seconds),
         search=search,
         mail_sender=sender,
     )

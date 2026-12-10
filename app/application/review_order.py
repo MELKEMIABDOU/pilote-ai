@@ -23,9 +23,10 @@ from app.application.dashboard import Dashboard, build_dashboard
 from app.application.extract_order import ExtractionOutcome
 from app.application.reply_tools import DocumentSearch, build_tools
 from app.application.rule_settings import rule_settings_for
+from app.domain.completion import complete_order
 from app.domain.duplicates import duplicate_anomaly
 from app.domain.errors import ConflictError, CopiloteError, ReviewError
-from app.domain.models import PurchaseOrder
+from app.domain.models import Anomaly, PurchaseOrder
 from app.domain.review import OrderReview, Stage, Status
 from app.domain.rules import OrderCheck, RuleSettings
 from app.domain.triage import (
@@ -41,7 +42,8 @@ from app.ports.reviews import ERP, ReviewRepository
 
 logger = logging.getLogger(__name__)
 
-ReadOrder = Callable[[Path], ExtractionOutcome]
+# ``read(path)`` ou ``read(path, note)`` (note = texte du mail qui accompagnait le document).
+ReadOrder = Callable[..., ExtractionOutcome]
 _EMAIL = re.compile(r"[^@\s<>,;]+@[^@\s<>,;]+\.[^@\s<>,;]+")
 
 
@@ -84,26 +86,44 @@ class ReviewService:
         review_id: str | None = None,
         customer_email: str | None = None,
         mail_message_id: str | None = None,
+        outcome: ExtractionOutcome | None = None,
+        extra_anomalies: tuple[Anomaly, ...] = (),
     ) -> OrderReview:
         """Lit le document avec le LLM et enregistre la commande « à corriger » ou « prête ».
 
         ``review_id`` fixe (ex. calculé depuis le mail) : si cette commande existe déjà, on la
         renvoie sans relire le document. Un mail relevé deux fois = une seule commande.
+        ``outcome`` : document déjà lu (``read_document``), pour ne pas rappeler le LLM.
+        ``extra_anomalies`` : alertes venues du mail (pièce jointe non lue…).
         """
         if review_id is not None and (existing := self._repository.get(review_id)) is not None:
             return existing
-        outcome = self._read(path)
+        if outcome is None:
+            outcome = self._read(path)
+        # Cases vides complétées par le CODE (TVA du catalogue, prix du tarif…), jamais
+        # par le LLM ; une désignation ambiguë devient une anomalie.
+        completion = complete_order(outcome.order, self.settings_for(outcome.order))
         # Audit M1 : une commande déjà reçue du même client → alerte bloquante, pas de
         # double saisie dans l'ERP.
-        duplicate = duplicate_anomaly(outcome.order, self._repository.all())
+        duplicate = duplicate_anomaly(completion.order, self._repository.all())
         review = OrderReview.receive(
             id=review_id or uuid.uuid4().hex,
             source=source,
-            order=outcome.order,
-            extraction_anomalies=(*outcome.anomalies, *((duplicate,) if duplicate else ())),
+            order=completion.order,
+            extraction_anomalies=(
+                *outcome.anomalies,
+                *completion.anomalies,
+                *((duplicate,) if duplicate else ()),
+                *extra_anomalies,
+            ),
             by=by,
             at=self._clock(),
-            detail=f"{source} lu par {outcome.model_name} en {outcome.seconds:.1f} s",
+            detail=f"{source} lu par {outcome.model_name} en {outcome.seconds:.1f} s"
+            + (
+                f" ; {len(completion.filled)} case(s) vide(s) complétée(s) (catalogue, tarif)"
+                if completion.filled
+                else ""
+            ),
         )
         # Mode observation : le verdict est noté À LA RÉCEPTION, avant toute correction.
         settings = self.settings_for(review.order)
@@ -114,10 +134,19 @@ class ReviewService:
                 "document_path": str(path),
                 "customer_email": customer_email,
                 "mail_message_id": mail_message_id,
+                "filled": completion.filled,
             }
         )
         self._repository.add(review)
         return review
+
+    def read_document(self, path: Path, note: str = "") -> ExtractionOutcome:
+        """Lit un document avec le LLM SANS l'enregistrer (le relevé mail trie d'abord)."""
+        return self._read(path, note) if note else self._read(path)
+
+    def exists(self, review_id: str) -> bool:
+        """Cette commande a-t-elle déjà été reçue (même supprimée depuis) ?"""
+        return self._repository.get(review_id) is not None
 
     def get(self, review_id: str) -> OrderReview:
         review = self._repository.get(review_id)

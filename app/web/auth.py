@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -57,9 +58,57 @@ class Sessions:
         return username
 
 
-def install_auth(app: FastAPI, users: JsonUserStore, sessions: Sessions) -> None:
+class LoginLimiter:
+    """Bloque un identifiant après trop d'échecs de connexion (audit S2 : force brute).
+
+    Clé = identifiant + adresse de l'ordinateur. En mémoire : un redémarrage remet à zéro.
+    """
+
+    def __init__(
+        self,
+        *,
+        max_failures: int = 5,
+        window_seconds: float = 15 * 60,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._max = max_failures
+        self._window = window_seconds
+        self._clock = clock
+        self._failures: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def _recent(self, key: str) -> list[float]:
+        now = self._clock()
+        recent = [t for t in self._failures.get(key, []) if now - t < self._window]
+        self._failures[key] = recent
+        return recent
+
+    def wait_seconds(self, key: str) -> int:
+        """0 si l'essai est permis, sinon les secondes à attendre."""
+        with self._lock:
+            recent = self._recent(key)
+            if len(recent) < self._max:
+                return 0
+            return int(self._window - (self._clock() - recent[0])) + 1
+
+    def failure(self, key: str) -> None:
+        with self._lock:
+            self._recent(key).append(self._clock())
+
+    def success(self, key: str) -> None:
+        with self._lock:
+            self._failures.pop(key, None)
+
+
+def install_auth(
+    app: FastAPI,
+    users: JsonUserStore,
+    sessions: Sessions,
+    limiter: LoginLimiter | None = None,
+) -> None:
     app.state.users = users
     app.state.sessions = sessions
+    app.state.login_limiter = limiter or LoginLimiter()
 
     @app.middleware("http")
     async def require_login(

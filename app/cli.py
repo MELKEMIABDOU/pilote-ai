@@ -120,15 +120,18 @@ def _control(args: argparse.Namespace, settings: Settings) -> int:
 
 def _collect(settings: Settings) -> int:
     # Imports ici : seule cette commande a besoin de la boîte mail et du service de revue.
-    from app.application.collect_mail import collect_mail
+    from app.application.collect_mail import MailAttempts, collect_mail
     from app.review_container import build_inbox, build_review_service
 
     report = collect_mail(
         build_inbox(settings),
         build_review_service(settings),
         allowed_senders=settings.allowed_senders,
+        attempts=MailAttempts(settings.upload_dir / "mail" / "attempts.json"),
     )
     print(report.summary + " — à revoir sur http://127.0.0.1:8000/")
+    for skipped in report.skipped:
+        print(f"NON LU  {skipped}")
     for failure in report.failed:
         print(f"ERREUR  {failure}", file=sys.stderr)
     return 1 if report.failed else 0
